@@ -1,0 +1,9 @@
+export { authService } from './authService';
+export { userService } from './userService';
+export { deskService } from './deskService';
+export { membershipService } from './membershipService';
+export { timetableService } from './timetableService';
+export { groupService } from './groupService';
+export { chatService } from './chatService';
+export { notificationService } from './notificationService';
+export { availabilityService } from './availabilityService';

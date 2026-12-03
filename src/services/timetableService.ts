@@ -1,0 +1,55 @@
+import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { db, auth } from '../lib/firebase';
+import { DayTimetable } from '../types';
+import { MOCK_TIMETABLE } from '../mock/mockData';
+
+export const timetableService = {
+  async getTimetable(uid: string): Promise<DayTimetable | null> {
+    try {
+      const snap = await getDoc(doc(db, 'timetables', uid));
+      return snap.exists() ? (snap.data().schedule as DayTimetable) : MOCK_TIMETABLE;
+    } catch (err: any) {
+      console.warn('[Firestore Diagnostic] getTimetable failed:', {
+        path: `timetables/${uid}`,
+        uid: auth.currentUser?.uid || null,
+        code: err?.code,
+        message: err?.message
+      });
+      return MOCK_TIMETABLE;
+    }
+  },
+
+  async saveTimetable(uid: string, schedule: DayTimetable, status: 'DRAFT' | 'FINALIZED' = 'FINALIZED'): Promise<void> {
+    try {
+      await setDoc(doc(db, 'timetables', uid), {
+        uid,
+        schedule,
+        status,
+        updatedAt: new Date().toISOString()
+      }, { merge: true });
+    } catch (err: any) {
+      console.warn('[Firestore Diagnostic] saveTimetable failed:', {
+        path: `timetables/${uid}`,
+        uid: auth.currentUser?.uid || null,
+        code: err?.code,
+        message: err?.message
+      });
+    }
+  },
+
+  async lockTimetable(uid: string): Promise<void> {
+    try {
+      await updateDoc(doc(db, 'timetables', uid), {
+        status: 'LOCKED',
+        lockedAt: new Date().toISOString()
+      });
+    } catch (err: any) {
+      console.warn('[Firestore Diagnostic] lockTimetable failed:', {
+        path: `timetables/${uid}`,
+        uid: auth.currentUser?.uid || null,
+        code: err?.code,
+        message: err?.message
+      });
+    }
+  }
+};

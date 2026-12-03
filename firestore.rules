@@ -1,0 +1,87 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default Deny Baseline
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (request.auth.token.admin == true || request.auth.token.role == 'admin');
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Users & Profiles (authenticated users can read; owners or admins can write)
+    match /users/{userId} {
+      allow read, list: if isAuthenticated();
+      allow write: if isAuthenticated() && (isOwner(userId) || isAdmin());
+    }
+
+    match /students/{studentId} {
+      allow read, list: if isAuthenticated();
+      allow write: if isAuthenticated() && (isOwner(studentId) || isAdmin());
+    }
+
+    match /faculty/{facultyId} {
+      allow read, list: if isAuthenticated();
+      allow write: if isAuthenticated() && (isOwner(facultyId) || isAdmin());
+    }
+
+    // Username lookup: allow exact document get for login resolution, forbid list enumeration
+    match /usernames/{username} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if isAuthenticated();
+    }
+
+    // Timetables: owners or admins can write; authenticated users can read
+    match /timetables/{userId} {
+      allow read, list: if isAuthenticated();
+      allow write: if isAuthenticated() && (isOwner(userId) || isAdmin());
+    }
+
+    // Desks: Admin-only management; authenticated users can read
+    match /desks/{deskId} {
+      allow read, list: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+
+    // Desk Memberships
+    match /deskMembers/{membershipId} {
+      allow read, list: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+
+    // Groups & Teams
+    match /groups/{groupId} {
+      allow read, list: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+
+    // Chat Messages: authenticated users can read/write where senderId matches auth.uid
+    match /messages/{messageId} {
+      allow read, list: if isAuthenticated();
+      allow write: if isAuthenticated() && request.auth.uid == request.resource.data.senderId;
+    }
+
+    // Notifications
+    match /notifications/{notifId} {
+      allow read, list: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+
+    // Activity Logs
+    match /activityLogs/{logId} {
+      allow read, list: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+  }
+}

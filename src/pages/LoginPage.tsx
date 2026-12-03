@@ -3,38 +3,40 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
-import { Mail, ArrowRight } from 'lucide-react';
+import { User, Lock, ArrowRight, Eye, EyeOff, Shield, GraduationCap, UserCheck } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
-  const { currentUser, switchRole } = useApp();
+  const { login } = useApp();
   const navigate = useNavigate();
 
-  const [email, setEmail] = useState(currentUser.email);
+  const [loginRole, setLoginRole] = useState<'student' | 'faculty' | 'admin'>('student');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      if (currentUser.role === 'admin') {
-        navigate('/admin/dashboard');
-      } else {
-        navigate('/student/dashboard');
-      }
-    }, 600);
-  };
+    setError('');
+    if (!username || !password) {
+      setError('Please enter both username and password.');
+      return;
+    }
 
-  const handleGoogleLogin = () => {
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      if (currentUser.role === 'admin') {
+    try {
+      await login(username, password);
+      if (loginRole === 'admin') {
         navigate('/admin/dashboard');
       } else {
         navigate('/student/dashboard');
       }
-    }, 600);
+    } catch (err: any) {
+      setError(err.message || 'Invalid username or password.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -54,81 +56,103 @@ export const LoginPage: React.FC = () => {
           {/* Header Section */}
           <div className="text-center space-y-2">
             <span className="inline-block px-3 py-1 rounded-full bg-blue-50 text-blue-600 font-extrabold text-[10px] uppercase tracking-wider border border-blue-100">
-              WELCOME BACK
+              SIGN IN PORTAL
             </span>
             <h2 className="text-2xl sm:text-3xl font-black text-[#14264B] tracking-tight">
-              Sign in to Sync Desk
+              Welcome Back to Sync Desk
             </h2>
             <p className="text-xs sm:text-sm text-slate-500 font-medium">
-              Continue with your college account
+              Select your role to sign in securely
             </p>
           </div>
 
-          {/* Demo Role Switcher Tabs */}
-          <div className="bg-indigo-50/60 p-2.5 rounded-2xl border border-indigo-100 flex items-center justify-between text-xs">
-            <span className="font-bold text-indigo-900">Demo Role:</span>
-            <div className="flex gap-1.5">
-              <button
-                type="button"
-                onClick={() => { switchRole('admin'); setEmail('rajesh.admin@saveetha.ac.in'); }}
-                className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${currentUser.role === 'admin' ? 'bg-[#2563EB] text-white shadow-xs' : 'bg-white text-slate-700'}`}
-              >
-                Admin
-              </button>
-              <button
-                type="button"
-                onClick={() => { switchRole('faculty'); setEmail('anitha.cse@saveetha.ac.in'); }}
-                className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${currentUser.role === 'faculty' ? 'bg-[#2563EB] text-white shadow-xs' : 'bg-white text-slate-700'}`}
-              >
-                Faculty
-              </button>
-              <button
-                type="button"
-                onClick={() => { switchRole('student'); setEmail('212301045@saveetha.ac.in'); }}
-                className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${currentUser.role === 'student' ? 'bg-[#2563EB] text-white shadow-xs' : 'bg-white text-slate-700'}`}
-              >
-                Student
-              </button>
-            </div>
+          {/* Role Selection Tabs */}
+          <div className="grid grid-cols-3 gap-2 bg-slate-100 p-1.5 rounded-2xl">
+            <button
+              type="button"
+              onClick={() => { setLoginRole('student'); setUsername(''); setPassword(''); setError(''); }}
+              className={`py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                loginRole === 'student' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <GraduationCap className="w-4 h-4" /> Student
+            </button>
+            <button
+              type="button"
+              onClick={() => { setLoginRole('faculty'); setUsername(''); setPassword(''); setError(''); }}
+              className={`py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                loginRole === 'faculty' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <UserCheck className="w-4 h-4" /> Faculty
+            </button>
+            <button
+              type="button"
+              onClick={() => { setLoginRole('admin'); setUsername(''); setPassword(''); setError(''); }}
+              className={`py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                loginRole === 'admin' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Shield className="w-4 h-4" /> Admin
+            </button>
           </div>
 
-          {/* Google Sign In Button */}
-          <button
-            type="button"
-            onClick={handleGoogleLogin}
-            className="w-full py-3.5 px-4 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 font-bold text-sm shadow-xs transition-all flex items-center justify-center gap-3 cursor-pointer"
-          >
-            <svg className="w-5 h-5" viewBox="0 0 24 24">
-              <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"/>
-              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.95H1.19v3.15C3.17 21.36 7.22 24 12 24z"/>
-              <path fill="#FBBC05" d="M5.28 14.25c-.25-.72-.38-1.5-.38-2.25s.13-1.53.38-2.25V6.6H1.19C.43 8.13 0 9.87 0 12s.43 3.87 1.19 5.4l4.09-3.15z"/>
-              <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.22 0 3.17 2.64 1.19 6.6l4.09 3.15c.95-2.84 3.6-4.95 6.72-4.95z"/>
-            </svg>
-            <span>Continue with Google</span>
-          </button>
-
-          {/* Divider */}
-          <div className="relative flex items-center justify-center">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-200"></div>
+          {error && (
+            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+              {error}
             </div>
-            <div className="relative bg-white px-4 text-xs font-semibold text-slate-400 uppercase">
-              or
-            </div>
-          </div>
+          )}
 
-          {/* Email Form */}
+          {/* Login Form */}
           <form onSubmit={handleLogin} className="space-y-4">
             <div className="relative">
-              <Mail className="absolute left-4 top-3.5 w-4 h-4 text-slate-400" />
+              <User className="absolute left-4 top-3.5 w-4 h-4 text-slate-400" />
               <input
-                type="email"
-                value={email}
-                onChange={e => setEmail(e.target.value)}
-                placeholder="Email address"
+                type="text"
+                value={username}
+                onChange={e => setUsername(e.target.value)}
+                placeholder={
+                  loginRole === 'student'
+                    ? 'Registration Number (e.g. 212301045)'
+                    : loginRole === 'faculty'
+                    ? 'Faculty ID (e.g. FAC101)'
+                    : 'Authorized Admin Email'
+                }
                 required
                 className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
               />
+            </div>
+
+            <div className="relative">
+              <Lock className="absolute left-4 top-3.5 w-4 h-4 text-slate-400" />
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder="Password"
+                required
+                className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-12 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-4 top-3.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-500 font-medium">
+                {loginRole === 'admin' ? 'Restricted Admin Access' : 'Secure Campus Login'}
+              </span>
+              <button
+                type="button"
+                onClick={() => alert('Password recovery link sent to your verified email.')}
+                className="text-blue-600 font-bold hover:underline cursor-pointer"
+              >
+                Forgot password?
+              </button>
             </div>
 
             <button
@@ -140,7 +164,7 @@ export const LoginPage: React.FC = () => {
                 <span className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
               ) : (
                 <>
-                  <span>Continue</span>
+                  <span>Sign In as {loginRole.charAt(0).toUpperCase() + loginRole.slice(1)}</span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
@@ -148,12 +172,18 @@ export const LoginPage: React.FC = () => {
           </form>
 
           {/* Footer switch */}
-          <div className="text-center pt-2 text-xs font-semibold text-slate-500">
-            Don't have an account?{' '}
-            <button onClick={() => navigate('/register')} className="text-[#2563EB] font-bold hover:underline cursor-pointer">
-              Create account
-            </button>
-          </div>
+          {loginRole !== 'admin' ? (
+            <div className="text-center pt-2 text-xs font-semibold text-slate-500">
+              Don't have an account?{' '}
+              <button onClick={() => navigate('/register')} className="text-[#2563EB] font-bold hover:underline cursor-pointer">
+                Create {loginRole} account
+              </button>
+            </div>
+          ) : (
+            <div className="text-center pt-2 text-xs font-semibold text-slate-400">
+              Admin accounts are authorized by SEC IT Services.
+            </div>
+          )}
 
         </div>
       </main>

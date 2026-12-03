@@ -10,6 +10,11 @@ import { AppProvider } from './context/AppContext';
 import { WelcomePage } from './pages/WelcomePage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { StudentLoginPage } from './pages/StudentLoginPage';
+import { FacultyLoginPage } from './pages/FacultyLoginPage';
+import { AdminLoginPage } from './pages/AdminLoginPage';
+import { StudentRegisterPage } from './pages/StudentRegisterPage';
+import { FacultyRegisterPage } from './pages/FacultyRegisterPage';
 import { ProfileSetupPage } from './pages/ProfileSetupPage';
 import { JoinDeskPage } from './pages/JoinDeskPage';
 import { SubmitTimetablePage } from './pages/SubmitTimetablePage';
@@ -35,7 +40,12 @@ export default function App() {
           <Route path="/" element={<WelcomePage />} />
           <Route path="/welcome" element={<WelcomePage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/login/student" element={<StudentLoginPage />} />
+          <Route path="/login/faculty" element={<FacultyLoginPage />} />
+          <Route path="/login/admin" element={<AdminLoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/register/student" element={<StudentRegisterPage />} />
+          <Route path="/register/faculty" element={<FacultyRegisterPage />} />
           <Route path="/profile/complete" element={<ProfileSetupPage />} />
           <Route path="/student/timetable" element={<SubmitTimetablePage />} />
           <Route path="/faculty/timetable" element={<SubmitTimetablePage />} />

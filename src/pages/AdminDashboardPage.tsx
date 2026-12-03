@@ -63,10 +63,11 @@ export const AdminDashboardPage: React.FC = () => {
       {/* =========================================
           1. MAIN HEADER (74px height, image-only logos)
          ========================================= */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-8 h-[74px] flex items-center justify-between shadow-2xs">
-        <div className="flex items-center">
-          <InstitutionalLogos compact />
-        </div>
+      <div className="sticky top-5 z-40 w-[94%] max-w-[1500px] mx-auto">
+        <header className="bg-white rounded-[20px] sm:rounded-[24px] border border-slate-200/80 shadow-xl shadow-indigo-950/8 px-6 sm:px-8 py-3.5 flex items-center justify-between">
+          <div className="flex items-center">
+            <InstitutionalLogos compact />
+          </div>
 
         <div className="flex items-center gap-3">
           {/* Admin Badge */}
@@ -95,6 +96,7 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         </div>
       </header>
+      </div>
 
       {/* =========================================
           MAIN CONTAINER (max-w-[1600px], 18-24px padding)
