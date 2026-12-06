@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
 import { User, Mail, Building2, Calendar, Phone, ArrowRight, ShieldCheck } from 'lucide-react';
+import { GlobalBackButton } from '../components/common/GlobalBackButton';
 
 export const ProfileSetupPage: React.FC = () => {
   const { currentUser, updateUserProfile } = useApp();
@@ -85,7 +86,8 @@ export const ProfileSetupPage: React.FC = () => {
       </header>
 
       {/* Main Centered Profile Setup Card */}
-      <main className="max-w-[900px] w-full mx-auto my-auto py-8">
+      <main className="max-w-[900px] w-full mx-auto my-auto py-8 space-y-4">
+        <GlobalBackButton fallbackPath="/verify-email" />
         <div className="bg-white rounded-[24px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 space-y-8">
           
           {/* Header Section */}

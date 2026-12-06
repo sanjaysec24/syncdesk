@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
+import { GlobalBackButton } from '../components/common/GlobalBackButton';
 import { User, Lock, ArrowRight, Eye, EyeOff, GraduationCap } from 'lucide-react';
 
 export const StudentLoginPage: React.FC = () => {
@@ -25,7 +26,7 @@ export const StudentLoginPage: React.FC = () => {
 
     setLoading(true);
     try {
-      await login(regNumber, password);
+      await login(regNumber, password, 'student');
       navigate('/student/dashboard');
     } catch (err: any) {
       setError(err.message || 'Invalid Registration Number or Password.');
@@ -40,12 +41,11 @@ export const StudentLoginPage: React.FC = () => {
 
       <header className="max-w-[1120px] w-full mx-auto bg-white/95 backdrop-blur-md rounded-2xl shadow-sm border border-slate-200/80 px-6 py-3.5 flex items-center justify-between">
         <InstitutionalLogos compact />
-        <button onClick={() => navigate('/')} className="text-xs font-bold text-slate-600 hover:text-blue-600 cursor-pointer">
-          Back to Home
-        </button>
       </header>
 
-      <main className="max-w-[500px] w-full mx-auto my-auto py-8">
+      <main className="max-w-[500px] w-full mx-auto my-auto py-8 space-y-4">
+        <GlobalBackButton fallbackPath="/" />
+
         <div className="bg-white rounded-[28px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 space-y-6">
           <div className="text-center space-y-2">
             <span className="inline-block px-3 py-1 rounded-full bg-blue-50 text-blue-600 font-extrabold text-[10px] uppercase tracking-wider border border-blue-100 flex items-center justify-center gap-1 w-max mx-auto">

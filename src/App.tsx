@@ -15,6 +15,7 @@ import { FacultyLoginPage } from './pages/FacultyLoginPage';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { StudentRegisterPage } from './pages/StudentRegisterPage';
 import { FacultyRegisterPage } from './pages/FacultyRegisterPage';
+import { EmailVerificationPage } from './pages/EmailVerificationPage';
 import { ProfileSetupPage } from './pages/ProfileSetupPage';
 import { JoinDeskPage } from './pages/JoinDeskPage';
 import { SubmitTimetablePage } from './pages/SubmitTimetablePage';
@@ -46,6 +47,7 @@ export default function App() {
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/register/student" element={<StudentRegisterPage />} />
           <Route path="/register/faculty" element={<FacultyRegisterPage />} />
+          <Route path="/verify-email" element={<EmailVerificationPage />} />
           <Route path="/profile/complete" element={<ProfileSetupPage />} />
           <Route path="/student/timetable" element={<SubmitTimetablePage />} />
           <Route path="/faculty/timetable" element={<SubmitTimetablePage />} />

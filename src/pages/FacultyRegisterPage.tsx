@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
+import { GlobalBackButton } from '../components/common/GlobalBackButton';
 import { User, Mail, Lock, Eye, EyeOff, ArrowRight, UserCheck } from 'lucide-react';
 
 export const FacultyRegisterPage: React.FC = () => {
@@ -38,7 +39,7 @@ export const FacultyRegisterPage: React.FC = () => {
     setLoading(true);
     try {
       await register(facultyId, email, password, fullName, 'faculty', { department, designation });
-      navigate('/profile/complete');
+      navigate('/verify-email');
     } catch (err: any) {
       setError(err.message || 'Registration failed. Please try again.');
     } finally {
@@ -52,12 +53,11 @@ export const FacultyRegisterPage: React.FC = () => {
 
       <header className="max-w-[1120px] w-full mx-auto bg-white/95 backdrop-blur-md rounded-2xl shadow-sm border border-slate-200/80 px-6 py-3.5 flex items-center justify-between">
         <InstitutionalLogos compact />
-        <button onClick={() => navigate('/')} className="text-xs font-bold text-slate-600 hover:text-blue-600 cursor-pointer">
-          Back to Home
-        </button>
       </header>
 
-      <main className="max-w-[520px] w-full mx-auto my-auto py-8">
+      <main className="max-w-[520px] w-full mx-auto my-auto py-8 space-y-4">
+        <GlobalBackButton fallbackPath="/login/faculty" />
+
         <div className="bg-white rounded-[28px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 space-y-6">
           
           <div className="text-center space-y-2">

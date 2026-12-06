@@ -8,7 +8,7 @@ interface AppContextType {
   setCurrentUser: (user: User) => void;
   switchRole: (role: Role) => void;
   loadingAuth: boolean;
-  login: (email: string, pass: string) => Promise<void>;
+  login: (username: string, pass: string, role?: Role) => Promise<void>;
   register: (username: string, email: string, pass: string, name: string, role: Role, extraFields?: Partial<User>) => Promise<void>;
   logout: () => Promise<void>;
   users: User[];
@@ -64,8 +64,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentUser(targetUser);
   };
 
-  const login = async (username: string, pass: string) => {
-    const user = await authService.loginWithUsername(username, pass);
+  const login = async (username: string, pass: string, role?: Role) => {
+    const user = await authService.loginWithUsername(username, pass, role);
     if (user) {
       setCurrentUser(user);
     }

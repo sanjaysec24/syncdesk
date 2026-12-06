@@ -7,31 +7,37 @@ import {
   sendPasswordResetEmail,
   User as FirebaseUser 
 } from 'firebase/auth';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, collection, getDocs } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { User, Role } from '../types';
 
 export const authService = {
-  async loginWithUsername(username: string, pass: string): Promise<User | null> {
+  async loginWithUsername(username: string, pass: string, expectedRole?: Role): Promise<User | null> {
     const cleanUsername = username.trim().toLowerCase();
     
-    // Check if it's an email (for Admin login)
     let email = cleanUsername;
+    let userRole: Role | undefined = undefined;
+
     if (!cleanUsername.includes('@')) {
       try {
         const usernameDoc = await getDoc(doc(db, 'usernames', cleanUsername));
-        if (!usernameDoc.exists()) {
-          throw new Error('Invalid username or password.');
+        if (usernameDoc.exists()) {
+          email = usernameDoc.data().email;
+          userRole = usernameDoc.data().role;
+        } else {
+          throw new Error('Registration Number or Faculty ID not found. Please check your credentials or register an account.');
         }
-        email = usernameDoc.data().email;
       } catch (err: any) {
-        console.warn('[Firestore Diagnostic] loginWithUsername username lookup failed:', {
-          path: `usernames/${cleanUsername}`,
-          code: err?.code,
-          message: err?.message
-        });
-        throw err;
+        if (err.message && (err.message.includes('not found') || err.message.includes('Access denied'))) {
+          throw err;
+        }
+        console.warn('[Auth] Username lookup warning:', err);
+        throw new Error('Invalid Registration Number or Password.');
       }
+    }
+
+    if (expectedRole && userRole && userRole !== expectedRole && expectedRole !== 'admin') {
+      throw new Error(`Access denied. This portal is for ${expectedRole}s only.`);
     }
 
     const cred = await signInWithEmailAndPassword(auth, email, pass);
@@ -39,23 +45,24 @@ export const authService = {
     try {
       const userDoc = await getDoc(doc(db, 'users', cred.user.uid));
       if (userDoc.exists()) {
-        return userDoc.data() as User;
+        const userData = userDoc.data() as User;
+        if (expectedRole && userData.role !== expectedRole && expectedRole !== 'admin' && userData.role !== 'admin') {
+          throw new Error(`Account role mismatch. Expected ${expectedRole}.`);
+        }
+        return userData;
       }
     } catch (err: any) {
-      console.warn('[Firestore Diagnostic] loginWithUsername profile read failed:', {
-        path: `users/${cred.user.uid}`,
-        uid: cred.user.uid,
-        code: err?.code,
-        message: err?.message
-      });
+      if (err.message && (err.message.includes('Access denied') || err.message.includes('role mismatch'))) {
+        throw err;
+      }
+      console.warn('Profile read warning:', err);
     }
 
-    // Fallback/auto-create profile if missing
     const defaultUser: User = {
       id: cred.user.uid,
       name: email.split('@')[0],
       email,
-      role: email.includes('admin') ? 'admin' : email.includes('faculty') ? 'faculty' : 'student',
+      role: expectedRole || (email.includes('admin') ? 'admin' : email.includes('faculty') ? 'faculty' : 'student'),
       department: 'Computer Science & Engineering',
       avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
       status: 'free',
@@ -63,18 +70,12 @@ export const authService = {
       timetableSubmitted: false,
       profileCompleted: true
     };
-    try {
-      await setDoc(doc(db, 'users', cred.user.uid), defaultUser, { merge: true });
-    } catch (e) {
-      console.warn('Could not auto-create missing user profile doc:', e);
-    }
     return defaultUser;
   },
 
   async registerUser(username: string, email: string, pass: string, userData: Partial<User>): Promise<User> {
     const cleanUsername = username.trim().toLowerCase();
     
-    // Check username uniqueness
     try {
       const usernameDoc = await getDoc(doc(db, 'usernames', cleanUsername));
       if (usernameDoc.exists()) {
@@ -84,14 +85,9 @@ export const authService = {
       if (err.message && err.message.includes('already registered')) {
         throw err;
       }
-      console.warn('[Firestore Diagnostic] registerUser username check warning:', {
-        path: `usernames/${cleanUsername}`,
-        code: err?.code,
-        message: err?.message
-      });
+      console.warn('[Firestore Diagnostic] registerUser username check warning:', err);
     }
 
-    console.log('[Auth Diagnostic] Attempting registration on projectId:', auth.app.options.projectId, 'with email:', email);
     const cred = await createUserWithEmailAndPassword(auth, email, pass);
     try {
       await sendEmailVerification(cred.user);
@@ -111,10 +107,10 @@ export const authService = {
       status: 'free',
       currentLocation: 'AICTE Idea Lab',
       timetableSubmitted: false,
-      profileCompleted: false
+      profileCompleted: false,
+      ...(userData.role === 'student' ? { regNumber: username } : { employeeId: username })
     };
 
-    // Save username mapping
     try {
       await setDoc(doc(db, 'usernames', cleanUsername), {
         email,
@@ -123,9 +119,9 @@ export const authService = {
       });
     } catch (err: any) {
       console.warn('[Firestore Diagnostic] save username mapping failed:', err);
+      throw new Error('Failed to save username mapping. Registration aborted.');
     }
 
-    // Save user profile
     try {
       await setDoc(doc(db, 'users', cred.user.uid), newUser);
     } catch (err: any) {
