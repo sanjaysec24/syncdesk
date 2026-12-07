@@ -1,9 +1,25 @@
-import { doc, getDoc, updateDoc, collection, getDocs, query, where } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, collection, getDocs, query, where } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { User } from '../types';
 import { MOCK_USERS } from '../mock/mockData';
 
+const stripUndefined = <T extends Record<string, any>>(obj: T): Partial<T> => {
+  const cleaned: Record<string, any> = {};
+  Object.entries(obj).forEach(([k, v]) => {
+    if (v !== undefined) cleaned[k] = v;
+  });
+  return cleaned as Partial<T>;
+};
+
 export const userService = {
+  async getUserProfileStrict(uid: string): Promise<User | null> {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (snap.exists()) {
+      return snap.data() as User;
+    }
+    return null;
+  },
+
   async getUserProfile(uid: string): Promise<User | null> {
     try {
       const snap = await getDoc(doc(db, 'users', uid));
@@ -22,13 +38,19 @@ export const userService = {
     }
   },
 
-  async updateUserProfile(uid: string, fields: Partial<User>): Promise<void> {
+  async updateUserProfile(
+    uid: string,
+    fields: Partial<User>,
+    options?: { throwOnError?: boolean; preserveProfileCompleted?: boolean }
+  ): Promise<void> {
+    const cleanFields = stripUndefined({
+      ...fields,
+      ...(options?.preserveProfileCompleted ? {} : { profileCompleted: fields.profileCompleted ?? true }),
+      updatedAt: new Date().toISOString()
+    });
+
     try {
-      await updateDoc(doc(db, 'users', uid), {
-        ...fields,
-        profileCompleted: true,
-        updatedAt: new Date().toISOString()
-      });
+      await setDoc(doc(db, 'users', uid), cleanFields, { merge: true });
     } catch (err: any) {
       console.warn('[Firestore Diagnostic] updateUserProfile failed:', {
         path: `users/${uid}`,
@@ -36,6 +58,9 @@ export const userService = {
         code: err?.code,
         message: err?.message
       });
+      if (options?.throwOnError) {
+        throw err;
+      }
     }
   },
 

@@ -1,69 +1,162 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { auth } from '../lib/firebase';
+import { deskService, membershipService } from '../services';
+import { GroupTeam } from '../types';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
-import { Check, Hash, Link as LinkIcon, Search, Users, ArrowRight, ArrowLeft, Lightbulb } from 'lucide-react';
+import {
+  Check,
+  Hash,
+  Link as LinkIcon,
+  Search,
+  Users,
+  ArrowRight,
+  Lightbulb,
+  Clock,
+  Lock,
+  AlertTriangle
+} from 'lucide-react';
 
 export const JoinDeskPage: React.FC = () => {
-  const { groups, currentUser, updateUserProfile } = useApp();
+  const { currentUser, updateUserProfile } = useApp();
   const navigate = useNavigate();
+
+  const studentUid = auth.currentUser?.uid || currentUser.id;
 
   const [activeTab, setActiveTab] = useState<'code' | 'link'>('code');
   const [inviteInput, setInviteInput] = useState('');
-  const [searchedDesk, setSearchedDesk] = useState<any>(groups[0] || null);
-  const [hasSearched, setHasSearched] = useState(true);
+  const [officialDesks, setOfficialDesks] = useState<GroupTeam[]>([]);
+  const [selectedDeskId, setSelectedDeskId] = useState<string>('');
+  const [activeDeskIds, setActiveDeskIds] = useState<string[]>([]);
+  const [pendingDeskIds, setPendingDeskIds] = useState<string[]>([]);
+  const [rejectedDeskIds, setRejectedDeskIds] = useState<string[]>([]);
+  const [memberCounts, setMemberCounts] = useState<Record<string, number>>({});
+  const [loadingDesks, setLoadingDesks] = useState(true);
   const [loading, setLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
+  const [success, setSuccess] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setLoadingDesks(true);
+    const unsubDesks = deskService.subscribeToOfficialDesks(
+      desks => {
+        setOfficialDesks(desks);
+        setSelectedDeskId(prev => {
+          if (prev && desks.some(d => d.id === prev)) return prev;
+          return desks[0]?.id || '';
+        });
+        setLoadingDesks(false);
+      },
+      err => {
+        setError(err.message || 'Unable to load official desks.');
+        setLoadingDesks(false);
+      }
+    );
+
+    const unsubMemberships = membershipService.subscribeToUserDeskMemberships(studentUid, state => {
+      setActiveDeskIds(state.activeDeskIds);
+    });
+
+    const unsubRequests = membershipService.subscribeToUserRequestState(studentUid, state => {
+      setPendingDeskIds(state.pendingDeskIds);
+      setRejectedDeskIds(state.rejectedDeskIds);
+    });
+
+    const unsubCounts = membershipService.subscribeToDeskMemberCounts(counts => {
+      setMemberCounts(counts);
+    });
+
+    return () => {
+      unsubDesks();
+      unsubMemberships();
+      unsubRequests();
+      unsubCounts();
+    };
+  }, [studentUid]);
+
+  const searchedDesk = useMemo(
+    () => officialDesks.find(d => d.id === selectedDeskId) || officialDesks[0] || null,
+    [officialDesks, selectedDeskId]
+  );
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inviteInput.trim()) return;
+    setError('');
+    setSuccess('');
+    const query = inviteInput.trim().toLowerCase();
+    if (!query) {
+      if (officialDesks[0]) setSelectedDeskId(officialDesks[0].id);
+      return;
+    }
 
-    setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      setHasSearched(true);
-      const found = groups.find(g => g.name.toLowerCase().includes(inviteInput.toLowerCase()) || g.id.toLowerCase().includes(inviteInput.toLowerCase()));
-      setSearchedDesk(found || groups[0]);
-    }, 500);
+    const found = officialDesks.find(
+      g =>
+        g.name.toLowerCase().includes(query) ||
+        g.id.toLowerCase().includes(query) ||
+        (g.department || '').toLowerCase().includes(query)
+    );
+    if (found) {
+      setSelectedDeskId(found.id);
+    } else {
+      setError('No matching active official desk was found.');
+    }
   };
 
-  const handleJoinDesk = () => {
+  const handleJoinDesk = async () => {
+    if (!searchedDesk || !studentUid) return;
+    setError('');
+    setSuccess('');
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      setSuccess(true);
-      
-      updateUserProfile({
-        deskJoined: true
-      });
+    try {
+      const policy = searchedDesk.joiningPolicy || 'open';
+      if (policy === 'restricted') {
+        setError('This desk is restricted by the administrator.');
+        return;
+      }
 
-      setTimeout(() => {
-        if (currentUser.role === 'admin') {
-          navigate('/admin/dashboard');
-        } else {
-          navigate('/student/dashboard');
-        }
-      }, 800);
-    }, 600);
+      if (policy === 'approval') {
+        const outcome = await membershipService.submitDeskJoinRequest(searchedDesk.id, studentUid, 'student');
+        setSuccess(
+          outcome === 'already_requested'
+            ? `Your join request for ${searchedDesk.name} is already pending approval.`
+            : `Join request submitted for ${searchedDesk.name}.`
+        );
+      } else {
+        await membershipService.joinOpenDesk(searchedDesk.id, studentUid, 'student');
+        await updateUserProfile({
+          deskJoined: true,
+          joinedDeskIds: Array.from(new Set([...activeDeskIds, searchedDesk.id]))
+        });
+        setSuccess(`Successfully joined ${searchedDesk.name}! Redirecting to Dashboard...`);
+        window.setTimeout(() => {
+          navigate(currentUser.role === 'admin' ? '/admin' : '/student/dashboard');
+        }, 800);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Unable to process desk action.');
+    } finally {
+      setLoading(false);
+    }
   };
+
+  const selectedPolicy = searchedDesk?.joiningPolicy || 'open';
+  const isAlreadyJoined = Boolean(searchedDesk && activeDeskIds.includes(searchedDesk.id));
+  const isPending = Boolean(searchedDesk && !isAlreadyJoined && pendingDeskIds.includes(searchedDesk.id));
+  const isRejected = Boolean(searchedDesk && !isAlreadyJoined && rejectedDeskIds.includes(searchedDesk.id));
+  const isRestricted = selectedPolicy === 'restricted';
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#F3EEFF] via-[#FFFFFF] to-[#EEF2FF] flex flex-col justify-between p-4 sm:p-6 lg:p-8 relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif]">
-      {/* Background Waves */}
       <BackgroundWaves />
 
-      {/* Top Header with Institutional Logos */}
       <header className="max-w-[1120px] w-full mx-auto bg-white/95 backdrop-blur-md rounded-2xl shadow-sm border border-slate-200/80 px-6 py-3.5 flex items-center justify-between">
         <InstitutionalLogos compact />
       </header>
 
-      {/* Main Centered Join Desk Card */}
       <main className="max-w-[900px] w-full mx-auto my-auto py-8">
         <div className="bg-white rounded-[24px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 space-y-8">
-          
-          {/* Header Section */}
           <div className="text-center space-y-2">
             <span className="inline-block px-3.5 py-1 rounded-full bg-blue-50 text-blue-600 font-extrabold text-[11px] uppercase tracking-wider border border-blue-100">
               STEP 4 OF 4 — JOIN A DESK
@@ -76,7 +169,6 @@ export const JoinDeskPage: React.FC = () => {
             </p>
           </div>
 
-          {/* Invitation Selection Tabs */}
           <div className="grid grid-cols-2 gap-4 max-w-lg mx-auto">
             <button
               type="button"
@@ -109,7 +201,6 @@ export const JoinDeskPage: React.FC = () => {
             </button>
           </div>
 
-          {/* Search Form */}
           <form onSubmit={handleSearch} className="flex gap-3 max-w-lg mx-auto">
             <div className="relative flex-1">
               <Hash className="absolute left-4 top-4 w-4 h-4 text-slate-400" />
@@ -117,7 +208,7 @@ export const JoinDeskPage: React.FC = () => {
                 type="text"
                 value={inviteInput}
                 onChange={e => setInviteInput(e.target.value)}
-                placeholder="Enter desk invite code (e.g., IDEALAB26)"
+                placeholder="Search desk by name or ID"
                 className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
               />
             </div>
@@ -130,55 +221,108 @@ export const JoinDeskPage: React.FC = () => {
             </button>
           </form>
 
-          {/* Desk Preview Card */}
-          {searchedDesk && hasSearched && (
+          {officialDesks.length > 1 && (
+            <div className="flex flex-wrap justify-center gap-2 max-w-lg mx-auto">
+              {officialDesks.map(desk => (
+                <button
+                  key={desk.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedDeskId(desk.id);
+                    setError('');
+                    setSuccess('');
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                    searchedDesk?.id === desk.id
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {desk.name}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {loadingDesks ? (
+            <div className="bg-slate-50 rounded-3xl p-8 border border-slate-200/80 text-center text-xs font-bold text-slate-500 max-w-lg mx-auto">
+              Loading official desks...
+            </div>
+          ) : searchedDesk ? (
             <div className="bg-slate-50 rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-4 max-w-lg mx-auto w-full">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-4">
-                  <div className="w-14 h-14 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center font-bold shadow-xs">
-                    <Lightbulb className="w-7 h-7 text-orange-500" />
+                  <div className="w-14 h-14 rounded-2xl bg-orange-50 border border-orange-100 text-orange-600 flex items-center justify-center font-bold shadow-xs overflow-hidden">
+                    {searchedDesk.avatar ? (
+                      <img src={searchedDesk.avatar} alt={searchedDesk.name} className="w-full h-full object-cover" />
+                    ) : (
+                      <Lightbulb className="w-7 h-7 text-orange-500" />
+                    )}
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="font-extrabold text-slate-900 text-base">AICTE IDEA Lab – SEC</h3>
+                      <h3 className="font-extrabold text-slate-900 text-base">{searchedDesk.name}</h3>
                     </div>
                     <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
-                      <Users className="w-3.5 h-3.5 text-slate-400" /> Admin: IDEA Lab Core Team
+                      <Users className="w-3.5 h-3.5 text-slate-400" /> {searchedDesk.department || searchedDesk.category}
                     </p>
                   </div>
                 </div>
 
-                <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 font-bold text-xs border border-emerald-200 w-fit">
-                  Public Desk
+                <span
+                  className={`px-3 py-1 rounded-full font-bold text-xs border w-fit ${
+                    selectedPolicy === 'restricted'
+                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                      : selectedPolicy === 'approval'
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  }`}
+                >
+                  {selectedPolicy === 'restricted'
+                    ? 'Restricted'
+                    : selectedPolicy === 'approval'
+                    ? 'Approval Required'
+                    : 'Public Desk'}
                 </span>
               </div>
 
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                Official workspace for the AICTE IDEA Lab at Saveetha Engineering College. Collaborate, build and turn ideas into real solutions.
+                {searchedDesk.description}
               </p>
 
               <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between text-xs text-slate-500 gap-2">
                 <span className="flex items-center gap-1.5 font-bold text-slate-700">
-                  <Users className="w-4 h-4 text-blue-600" /> 70 Members
+                  <Users className="w-4 h-4 text-blue-600" />{' '}
+                  {memberCounts[searchedDesk.id] ?? searchedDesk.membersCount ?? searchedDesk.members?.length ?? 0} Members
                 </span>
                 <span className="font-semibold text-slate-600">
-                  Projects • Events • Workshops
+                  {searchedDesk.category}
+                  {searchedDesk.room ? ` • ${searchedDesk.room}` : ''}
                 </span>
               </div>
+            </div>
+          ) : (
+            <div className="bg-slate-50 rounded-3xl p-8 border border-slate-200/80 text-center text-xs font-semibold text-slate-500 max-w-lg mx-auto">
+              No active official desks are currently published by an administrator.
+            </div>
+          )}
+
+          {error && (
+            <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 font-bold text-xs flex items-center gap-2 max-w-lg mx-auto">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" /> {error}
             </div>
           )}
 
           {success && (
             <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-xs flex items-center gap-2 max-w-lg mx-auto">
-              <Check className="w-4 h-4 text-emerald-600" /> Successfully joined workspace! Redirecting to Dashboard...
+              <Check className="w-4 h-4 text-emerald-600 shrink-0" /> {success}
             </div>
           )}
 
-          {/* Bottom Actions */}
           <div className="pt-6 border-t border-slate-100 flex items-center justify-between gap-4 max-w-lg mx-auto w-full">
             <button
               type="button"
-              onClick={() => navigate('/timetable/submit')}
+              onClick={() => navigate('/student/dashboard')}
               className="px-6 py-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm transition-colors cursor-pointer"
             >
               <span>Back</span>
@@ -186,12 +330,38 @@ export const JoinDeskPage: React.FC = () => {
 
             <button
               type="button"
-              onClick={handleJoinDesk}
-              disabled={loading || !searchedDesk}
-              className="flex-1 max-w-xs py-4 rounded-2xl bg-gradient-to-r from-[#1769FF] to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-lg shadow-blue-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
+              onClick={
+                isAlreadyJoined && searchedDesk
+                  ? () => navigate(`/desk/${searchedDesk.id}`)
+                  : handleJoinDesk
+              }
+              disabled={loading || !searchedDesk || isPending || isRejected || isRestricted}
+              className="flex-1 max-w-xs py-4 rounded-2xl bg-gradient-to-r from-[#1769FF] to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-lg shadow-blue-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
               {loading ? (
                 <span className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+              ) : isAlreadyJoined ? (
+                <>
+                  <span>Open Desk</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              ) : isPending ? (
+                <>
+                  <Clock className="w-4 h-4" />
+                  <span>Pending Approval</span>
+                </>
+              ) : isRejected ? (
+                <span>Request Rejected</span>
+              ) : isRestricted ? (
+                <>
+                  <Lock className="w-4 h-4" />
+                  <span>Restricted</span>
+                </>
+              ) : selectedPolicy === 'approval' ? (
+                <>
+                  <Clock className="w-4 h-4" />
+                  <span>Request to Join</span>
+                </>
               ) : (
                 <>
                   <span>Join Desk</span>
@@ -200,11 +370,9 @@ export const JoinDeskPage: React.FC = () => {
               )}
             </button>
           </div>
-
         </div>
       </main>
 
-      {/* Footer */}
       <footer className="max-w-[1120px] w-full mx-auto text-center text-xs text-slate-500 py-4 mt-auto">
         Saveetha Engineering College • AICTE Idea Lab • Sync Desk Platform
       </footer>

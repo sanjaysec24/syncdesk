@@ -1,40 +1,85 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { auth } from '../lib/firebase';
 import { sendEmailVerification } from 'firebase/auth';
+import { facultyOnboardingService } from '../services';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
 import { GlobalBackButton } from '../components/common/GlobalBackButton';
 import { Mail, CheckCircle2, RefreshCw, ArrowRight, ShieldAlert } from 'lucide-react';
 
 export const EmailVerificationPage: React.FC = () => {
-  const { currentUser, logout } = useApp();
+  const { currentUser, updateUserProfile, refreshCurrentUser, logout } = useApp();
   const navigate = useNavigate();
   const [checking, setChecking] = useState(false);
   const [resending, setResending] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  // If an already-verified Faculty user lands on /verify-email (e.g. refresh or back), persist & advance
+  useEffect(() => {
+    let active = true;
+    const checkInitial = async () => {
+      const fbUser = auth.currentUser;
+      if (!fbUser || currentUser.role !== 'faculty') return;
+      if (fbUser.emailVerified) {
+        try {
+          const resolved = await facultyOnboardingService.syncAndResolveFacultyState(fbUser.uid, {
+            ...currentUser,
+            emailVerified: true
+          });
+          if (active && resolved.route !== '/verify-email') {
+            navigate(resolved.route, { replace: true });
+          }
+        } catch (err) {
+          console.warn('Auto verification sync warning:', err);
+        }
+      }
+    };
+    checkInitial();
+    return () => {
+      active = false;
+    };
+  }, [currentUser.id, currentUser.role]);
+
   const handleCheckVerification = async () => {
     setError('');
+    setMessage('');
     setChecking(true);
     try {
-      if (auth.currentUser) {
-        await auth.currentUser.reload();
-        if (auth.currentUser.emailVerified) {
-          setMessage('Email verified successfully! Redirecting...');
-          setTimeout(() => {
-            navigate('/profile/complete');
-          }, 1500);
-        } else {
-          setError('Email is not verified yet. Please check your inbox or spam folder and click the verification link.');
-        }
-      } else {
+      const fbUser = auth.currentUser;
+      if (!fbUser) {
         setError('No active session found. Please sign in again.');
+        return;
+      }
+
+      await fbUser.reload();
+      if (!fbUser.emailVerified) {
+        setError('Email is not verified yet. Please check your inbox or spam folder and click the verification link.');
+        return;
+      }
+
+      if (currentUser.role === 'faculty') {
+        await updateUserProfile({
+          emailVerified: true,
+          currentOnboardingStep: currentUser.profileCompleted ? currentUser.currentOnboardingStep : 'PROFILE_COMPLETE'
+        });
+        await refreshCurrentUser();
+        const resolved = await facultyOnboardingService.syncAndResolveFacultyState(fbUser.uid, {
+          ...currentUser,
+          emailVerified: true
+        });
+        setMessage('Email verified and saved! Continuing your onboarding...');
+        navigate(resolved.route, { replace: true });
+      } else {
+        setMessage('Email verified successfully! Redirecting...');
+        setTimeout(() => {
+          navigate('/profile/complete');
+        }, 1200);
       }
     } catch (err: any) {
-      setError(err.message || 'Failed to check verification status.');
+      setError(err.message || 'Failed to save verification status. Please try again.');
     } finally {
       setChecking(false);
     }
@@ -60,7 +105,7 @@ export const EmailVerificationPage: React.FC = () => {
 
   const handleLogoutAndSwitch = async () => {
     await logout();
-    navigate('/login');
+    navigate(currentUser.role === 'faculty' ? '/login/faculty' : '/login');
   };
 
   return (
@@ -72,7 +117,7 @@ export const EmailVerificationPage: React.FC = () => {
       </header>
 
       <main className="max-w-[520px] w-full mx-auto my-auto py-8 space-y-4">
-        <GlobalBackButton fallbackPath="/login" />
+        <GlobalBackButton fallbackPath={currentUser.role === 'faculty' ? '/login/faculty' : '/login'} />
 
         <div className="bg-white rounded-[28px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 space-y-6 text-center">
           

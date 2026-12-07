@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { facultyOnboardingService } from '../services';
+import { auth } from '../lib/firebase';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
 import { User, Mail, Building2, Calendar, Phone, ArrowRight, ShieldCheck } from 'lucide-react';
@@ -14,14 +16,25 @@ export const ProfileSetupPage: React.FC = () => {
 
   const [fullName, setFullName] = useState(currentUser.name || '');
   const [email, setEmail] = useState(currentUser.email || '');
-  const [regNumber, setRegNumber] = useState('');
-  const [employeeId, setEmployeeId] = useState('');
+  const [regNumber, setRegNumber] = useState(currentUser.regNumber || '');
+  const [employeeId, setEmployeeId] = useState(currentUser.employeeId || '');
   const [department, setDepartment] = useState(currentUser.department || 'Computer Science & Engineering');
   const [academicYear, setAcademicYear] = useState(currentUser.year || 'III Year');
   const [designation, setDesignation] = useState(currentUser.designation || 'Assistant Professor');
   const [phone, setPhone] = useState(currentUser.phone || '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    setFullName(currentUser.name || '');
+    setEmail(currentUser.email || '');
+    if (currentUser.regNumber) setRegNumber(currentUser.regNumber);
+    if (currentUser.employeeId) setEmployeeId(currentUser.employeeId);
+    if (currentUser.department) setDepartment(currentUser.department);
+    if (currentUser.year) setAcademicYear(currentUser.year);
+    if (currentUser.designation) setDesignation(currentUser.designation);
+    if (currentUser.phone) setPhone(currentUser.phone);
+  }, [currentUser.id]);
 
   const departmentsList = [
     'Computer Science & Engineering',
@@ -33,7 +46,7 @@ export const ProfileSetupPage: React.FC = () => {
     'Civil Engineering'
   ];
 
-  const handleSaveAndContinue = (e: React.FormEvent) => {
+  const handleSaveAndContinue = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
@@ -47,6 +60,48 @@ export const ProfileSetupPage: React.FC = () => {
       return;
     }
 
+    if (role === 'faculty') {
+      setLoading(true);
+      try {
+        const nextStep = currentUser.onboardingCompleted
+          ? 'DASHBOARD'
+          : currentUser.timetableCompleted
+          ? 'AVAILABLE_DESKS'
+          : 'TIMETABLE';
+
+        await updateUserProfile({
+          name: fullName.trim(),
+          email: email.trim(),
+          role,
+          department,
+          designation,
+          employeeId: employeeId.trim(),
+          phone: phone.trim(),
+          emailVerified: auth.currentUser?.emailVerified ?? currentUser.emailVerified ?? true,
+          profileCompleted: true,
+          currentOnboardingStep: nextStep
+        });
+
+        const resolved = await facultyOnboardingService.syncAndResolveFacultyState(currentUser.id, {
+          ...currentUser,
+          name: fullName.trim(),
+          email: email.trim(),
+          department,
+          designation,
+          employeeId: employeeId.trim(),
+          phone: phone.trim(),
+          emailVerified: auth.currentUser?.emailVerified ?? true,
+          profileCompleted: true
+        });
+        navigate(resolved.route, { replace: true });
+      } catch (err: any) {
+        setError(err?.message || 'Failed to save your Faculty profile to Firestore. Please try again.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     setLoading(true);
     setTimeout(() => {
       setLoading(false);
@@ -56,21 +111,15 @@ export const ProfileSetupPage: React.FC = () => {
         role,
         department,
         year: role === 'student' ? academicYear : undefined,
-        designation: role === 'faculty' ? designation : undefined,
+        designation: undefined,
         phone,
         profileCompleted: true
       });
 
-      // Strict Onboarding sequence:
-      // Admin -> Admin Dashboard
-      // Student -> Student Timetable Generator
-      // Faculty -> Faculty Timetable Generator
       if (role === 'admin') {
-        navigate('/admin/dashboard');
-      } else if (role === 'student') {
-        navigate('/student/timetable');
+        navigate('/admin');
       } else {
-        navigate('/faculty/timetable');
+        navigate('/student/timetable');
       }
     }, 700);
   };
@@ -87,7 +136,7 @@ export const ProfileSetupPage: React.FC = () => {
 
       {/* Main Centered Profile Setup Card */}
       <main className="max-w-[900px] w-full mx-auto my-auto py-8 space-y-4">
-        <GlobalBackButton fallbackPath="/verify-email" />
+        <GlobalBackButton fallbackPath={role === 'faculty' && currentUser.onboardingCompleted ? '/faculty' : '/verify-email'} />
         <div className="bg-white rounded-[24px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 space-y-8">
           
           {/* Header Section */}

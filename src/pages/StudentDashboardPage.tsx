@@ -1,6 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { auth } from '../lib/firebase';
+import { deskService, membershipService } from '../services';
+import { GroupTeam } from '../types';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
 import { BottomNav } from '../components/common/BottomNav';
@@ -27,11 +30,50 @@ export const StudentDashboardPage: React.FC = () => {
 
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [officialDesks, setOfficialDesks] = useState<GroupTeam[]>([]);
+  const [hasLoadedOfficial, setHasLoadedOfficial] = useState(false);
+  const [activeDeskIds, setActiveDeskIds] = useState<string[]>([]);
+  const [memberCounts, setMemberCounts] = useState<Record<string, number>>({});
+
+  const studentUid = auth.currentUser?.uid || currentUser.id;
+
+  useEffect(() => {
+    const unsubDesks = deskService.subscribeToOfficialDesks(desks => {
+      setOfficialDesks(desks);
+      setHasLoadedOfficial(true);
+    });
+    const unsubMemberships = membershipService.subscribeToUserDeskMemberships(studentUid, state => {
+      setActiveDeskIds(state.activeDeskIds);
+    });
+    const unsubCounts = membershipService.subscribeToDeskMemberCounts(counts => {
+      setMemberCounts(counts);
+    });
+
+    return () => {
+      unsubDesks();
+      unsubMemberships();
+      unsubCounts();
+    };
+  }, [studentUid]);
 
   const unreadCount = notifications.filter(n => !n.read).length;
 
-  // Filter desks joined by the current student (or all groups if student is member)
-  const studentDesks = groups.filter(g => g.members.includes(currentUser.id) || g.leaderId === currentUser.id);
+  // Filter desks joined by the current student using real official Firestore desks when loaded
+  const studentDesks = useMemo(() => {
+    const source = hasLoadedOfficial ? officialDesks : groups;
+    const activeSet = new Set(activeDeskIds);
+    return source
+      .filter(
+        g =>
+          activeSet.has(g.id) ||
+          (Array.isArray(g.members) && g.members.includes(studentUid)) ||
+          g.leaderId === studentUid
+      )
+      .map(g => ({
+        ...g,
+        membersCount: memberCounts[g.id] ?? g.membersCount ?? (Array.isArray(g.members) ? g.members.length : 0)
+      }));
+  }, [hasLoadedOfficial, officialDesks, groups, activeDeskIds, studentUid, memberCounts]);
 
   // Time-based greeting
   const getGreeting = () => {

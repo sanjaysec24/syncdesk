@@ -36,7 +36,7 @@ export const Header: React.FC = () => {
     { label: 'Groups & Teams', path: '/groups', icon: Layers },
     { label: 'Timetable', path: '/timetable/manage', icon: Calendar },
     { label: 'Common Chat', path: '/chat', icon: MessageSquare },
-    ...(currentUser.role === 'admin' ? [{ label: 'Admin Dashboard', path: '/admin/dashboard', icon: ShieldAlert }] : []),
+    ...(currentUser.role === 'admin' ? [{ label: 'Admin Portal', path: '/admin', icon: ShieldAlert }] : []),
     { label: 'Activity Logs', path: '/activity', icon: Activity },
     { label: 'Settings', path: '/settings', icon: SettingsIcon },
   ];

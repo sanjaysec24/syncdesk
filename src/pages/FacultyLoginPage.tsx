@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { authService, facultyOnboardingService } from '../services';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
 import { GlobalBackButton } from '../components/common/GlobalBackButton';
@@ -15,10 +16,12 @@ export const FacultyLoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [infoMessage, setInfoMessage] = useState('');
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setInfoMessage('');
     if (!facultyId || !password) {
       setError('Please enter both Faculty ID and Password.');
       return;
@@ -26,12 +29,36 @@ export const FacultyLoginPage: React.FC = () => {
 
     setLoading(true);
     try {
-      await login(facultyId, password, 'faculty');
-      navigate('/student/dashboard');
+      const signedInUser = await login(facultyId, password, 'faculty');
+      if (!signedInUser) {
+        setError('Unable to sign in. Please try again.');
+        return;
+      }
+
+      const resolved = await facultyOnboardingService.syncAndResolveFacultyState(
+        signedInUser.id,
+        signedInUser
+      );
+      navigate(resolved.route, { replace: true });
     } catch (err: any) {
       setError(err.message || 'Invalid Faculty ID or Password.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    setError('');
+    setInfoMessage('');
+    if (!facultyId.trim()) {
+      setError('Enter your Faculty ID or registered email above to reset your password.');
+      return;
+    }
+    try {
+      await authService.sendPasswordReset(facultyId);
+      setInfoMessage('Password reset instructions have been sent to your registered email.');
+    } catch (err: any) {
+      setError(err?.message || 'Unable to send password reset email.');
     }
   };
 
@@ -58,6 +85,12 @@ export const FacultyLoginPage: React.FC = () => {
               Enter your Faculty ID to access Sync Desk
             </p>
           </div>
+
+          {infoMessage && (
+            <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
+              {infoMessage}
+            </div>
+          )}
 
           {error && (
             <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
@@ -111,7 +144,7 @@ export const FacultyLoginPage: React.FC = () => {
               <span className="text-slate-500 font-medium">Faculty Authentication</span>
               <button
                 type="button"
-                onClick={() => alert('Password reset link sent to your registered email.')}
+                onClick={handleForgotPassword}
                 className="text-blue-600 font-bold hover:underline cursor-pointer"
               >
                 Forgot password?

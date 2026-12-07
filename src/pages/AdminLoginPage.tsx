@@ -27,7 +27,7 @@ export const AdminLoginPage: React.FC = () => {
     setLoading(true);
     try {
       await login(email, password, 'admin');
-      navigate('/admin/dashboard');
+      navigate('/admin');
     } catch (err: any) {
       setError(err.message || 'Invalid Admin credentials.');
     } finally {

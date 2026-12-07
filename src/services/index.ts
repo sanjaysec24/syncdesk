@@ -3,6 +3,12 @@ export { userService } from './userService';
 export { deskService } from './deskService';
 export { membershipService } from './membershipService';
 export { timetableService } from './timetableService';
+export { facultyTimetableService } from './facultyTimetableService';
+export {
+  facultyOnboardingService,
+  resolveFacultyOnboardingStep,
+  getRouteForFacultyStep
+} from './facultyOnboardingService';
 export { groupService } from './groupService';
 export { chatService } from './chatService';
 export { notificationService } from './notificationService';

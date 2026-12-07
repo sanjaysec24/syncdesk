@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { facultyOnboardingService } from '../services';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
 import { User, Lock, ArrowRight, Eye, EyeOff, Shield, GraduationCap, UserCheck } from 'lucide-react';
@@ -26,9 +27,19 @@ export const LoginPage: React.FC = () => {
 
     setLoading(true);
     try {
-      await login(username, password);
+      const signedInUser = await login(username, password, loginRole);
       if (loginRole === 'admin') {
-        navigate('/admin/dashboard');
+        navigate('/admin');
+      } else if (loginRole === 'faculty') {
+        if (signedInUser) {
+          const resolved = await facultyOnboardingService.syncAndResolveFacultyState(
+            signedInUser.id,
+            signedInUser
+          );
+          navigate(resolved.route, { replace: true });
+        } else {
+          navigate('/faculty');
+        }
       } else {
         navigate('/student/dashboard');
       }

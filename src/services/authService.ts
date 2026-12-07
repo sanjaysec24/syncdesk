@@ -7,9 +7,10 @@ import {
   sendPasswordResetEmail,
   User as FirebaseUser 
 } from 'firebase/auth';
-import { doc, getDoc, setDoc, collection, getDocs } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { User, Role } from '../types';
+import { facultyOnboardingService } from './facultyOnboardingService';
 
 export const authService = {
   async loginWithUsername(username: string, pass: string, expectedRole?: Role): Promise<User | null> {
@@ -41,7 +42,8 @@ export const authService = {
     }
 
     const cred = await signInWithEmailAndPassword(auth, email, pass);
-    
+    const resolvedRole = expectedRole || userRole;
+
     try {
       const userDoc = await getDoc(doc(db, 'users', cred.user.uid));
       if (userDoc.exists()) {
@@ -49,13 +51,58 @@ export const authService = {
         if (expectedRole && userData.role !== expectedRole && expectedRole !== 'admin' && userData.role !== 'admin') {
           throw new Error(`Account role mismatch. Expected ${expectedRole}.`);
         }
+
+        if (userData.role === 'faculty') {
+          const resolved = await facultyOnboardingService.syncAndResolveFacultyState(cred.user.uid, {
+            ...userData,
+            emailVerified: cred.user.emailVerified
+          });
+          return resolved.user;
+        }
+
         return userData;
       }
     } catch (err: any) {
       if (err.message && (err.message.includes('Access denied') || err.message.includes('role mismatch'))) {
         throw err;
       }
+      if (resolvedRole === 'faculty') {
+        throw new Error(err?.message || 'Unable to load your Faculty account state. Please try again.');
+      }
       console.warn('Profile read warning:', err);
+    }
+
+    if (resolvedRole === 'faculty') {
+      const initialFacultyUser: User = {
+        id: cred.user.uid,
+        name: email.split('@')[0],
+        email,
+        role: 'faculty',
+        department: 'Computer Science & Engineering',
+        avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
+        status: 'free',
+        currentLocation: 'AICTE Idea Lab',
+        emailVerified: cred.user.emailVerified,
+        timetableSubmitted: false,
+        profileCompleted: false,
+        timetableCompleted: false,
+        deskJoined: false,
+        deskDiscoverySkipped: false,
+        deskDiscoveryCompleted: false,
+        onboardingCompleted: false,
+        pendingDeskRequestIds: [],
+        currentOnboardingStep: cred.user.emailVerified ? 'PROFILE_COMPLETE' : 'VERIFY_EMAIL',
+        ...(!cleanUsername.includes('@') ? { employeeId: username.trim() } : {}),
+        updatedAt: new Date().toISOString()
+      };
+
+      await setDoc(
+        doc(db, 'users', cred.user.uid),
+        facultyOnboardingService.stripUndefinedFields(initialFacultyUser),
+        { merge: true }
+      );
+      const resolved = await facultyOnboardingService.syncAndResolveFacultyState(cred.user.uid, initialFacultyUser);
+      return resolved.user;
     }
 
     const defaultUser: User = {
@@ -95,21 +142,41 @@ export const authService = {
       console.warn('Email verification send warning:', e);
     }
 
-    const newUser: User = {
+    const role = userData.role || 'student';
+    const now = new Date().toISOString();
+
+    const rawUser: User = {
       id: cred.user.uid,
       name: userData.name || 'New User',
       email,
-      role: userData.role || 'student',
+      role,
       department: userData.department || 'Computer Science & Engineering',
       year: userData.year,
       designation: userData.designation,
       avatar: userData.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
       status: 'free',
       currentLocation: 'AICTE Idea Lab',
+      emailVerified: false,
       timetableSubmitted: false,
       profileCompleted: false,
-      ...(userData.role === 'student' ? { regNumber: username } : { employeeId: username })
+      ...(role === 'faculty'
+        ? {
+            timetableCompleted: false,
+            deskJoined: false,
+            deskDiscoverySkipped: false,
+            deskDiscoveryCompleted: false,
+            onboardingCompleted: false,
+            pendingDeskRequestIds: [],
+            currentOnboardingStep: 'VERIFY_EMAIL' as const,
+            employeeId: username.trim(),
+            updatedAt: now
+          }
+        : role === 'student'
+        ? { regNumber: username.trim() }
+        : { employeeId: username.trim() })
     };
+
+    const newUser = facultyOnboardingService.stripUndefinedFields(rawUser) as User;
 
     try {
       await setDoc(doc(db, 'usernames', cleanUsername), {
@@ -126,6 +193,9 @@ export const authService = {
       await setDoc(doc(db, 'users', cred.user.uid), newUser);
     } catch (err: any) {
       console.warn('[Firestore Diagnostic] save user profile failed:', err);
+      if (role === 'faculty') {
+        throw new Error('Failed to save your faculty onboarding record. Please try again.');
+      }
     }
 
     return newUser;

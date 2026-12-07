@@ -1,6 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { auth } from '../lib/firebase';
+import { deskService, membershipService } from '../services';
+import { GroupTeam } from '../types';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BottomNav } from '../components/common/BottomNav';
 import {
@@ -26,7 +29,9 @@ import {
   Clock,
   Sparkles,
   Filter,
-  Layers
+  Layers,
+  Lock,
+  AlertTriangle
 } from 'lucide-react';
 
 export const WorkspacePage: React.FC = () => {
@@ -34,7 +39,63 @@ export const WorkspacePage: React.FC = () => {
   const { users, groups, currentUser, chatMessages, sendChatMessage, notifications } = useApp();
   const navigate = useNavigate();
 
-  const currentDesk = groups.find(g => g.id === deskId) || groups[0];
+  const activeUid = auth.currentUser?.uid || currentUser.id;
+  const isAdmin = currentUser.role === 'admin';
+
+  const [officialDesk, setOfficialDesk] = useState<GroupTeam | null>(null);
+  const [deskLoaded, setDeskLoaded] = useState(!deskId);
+  const [activeMembershipDeskIds, setActiveMembershipDeskIds] = useState<string[]>([]);
+  const [membershipLoaded, setMembershipLoaded] = useState(!deskId);
+  const [memberCountsByDeskId, setMemberCountsByDeskId] = useState<Record<string, number>>({});
+  const [workspaceError, setWorkspaceError] = useState('');
+
+  useEffect(() => {
+    if (!deskId) {
+      setDeskLoaded(true);
+      setMembershipLoaded(true);
+      return;
+    }
+
+    setDeskLoaded(false);
+    setMembershipLoaded(false);
+    setWorkspaceError('');
+
+    const unsubDesk = deskService.subscribeToDeskById(
+      deskId,
+      desk => {
+        setOfficialDesk(desk);
+        setDeskLoaded(true);
+      },
+      err => {
+        setWorkspaceError(err.message || 'Unable to verify desk workspace.');
+        setDeskLoaded(true);
+      }
+    );
+
+    const unsubMemberships = membershipService.subscribeToUserDeskMemberships(
+      activeUid,
+      state => {
+        setActiveMembershipDeskIds(state.activeDeskIds);
+        setMembershipLoaded(true);
+      },
+      err => {
+        setWorkspaceError(err.message || 'Unable to verify desk membership.');
+        setMembershipLoaded(true);
+      }
+    );
+
+    const unsubCounts = membershipService.subscribeToDeskMemberCounts(counts => {
+      setMemberCountsByDeskId(counts);
+    });
+
+    return () => {
+      unsubDesk();
+      unsubMemberships();
+      unsubCounts();
+    };
+  }, [deskId, activeUid]);
+
+  const currentDesk = deskId ? officialDesk : groups[0] || null;
 
   const [activeView, setActiveView] = useState<'all' | 'faculty' | 'students'>('all');
   const [rightTab, setRightTab] = useState<'members' | 'chat' | 'settings'>('members');
@@ -53,9 +114,6 @@ export const WorkspacePage: React.FC = () => {
   const [drawerRoleFilter, setDrawerRoleFilter] = useState<'all' | 'faculty' | 'students'>('all');
   const [drawerStatusFilter, setDrawerStatusFilter] = useState<'all' | 'free' | 'busy'>('all');
 
-  const isAdmin = currentUser.role === 'admin';
-
-  // Base filtered users based on left sidebar view
   const categoryUsers = users.filter(u => {
     if (activeView === 'faculty') return u.role === 'faculty';
     if (activeView === 'students') return u.role === 'student';
@@ -76,7 +134,20 @@ export const WorkspacePage: React.FC = () => {
 
   const facultyCount = users.filter(u => u.role === 'faculty').length;
   const studentCount = users.filter(u => u.role === 'student').length;
-  const totalMembers = activeView === 'faculty' ? facultyCount : activeView === 'students' ? studentCount : (currentDesk?.membersCount || users.length);
+  const deskMemberCount = currentDesk
+    ? memberCountsByDeskId[currentDesk.id] ?? currentDesk.membersCount ?? users.length
+    : users.length;
+  const totalMembers = activeView === 'faculty' ? facultyCount : activeView === 'students' ? studentCount : deskMemberCount;
+
+  const hasDeskAccess =
+    !deskId ||
+    isAdmin ||
+    Boolean(
+      currentDesk &&
+        (activeMembershipDeskIds.includes(currentDesk.id) ||
+          currentDesk.leaderId === activeUid ||
+          (Array.isArray(currentDesk.members) && currentDesk.members.includes(activeUid)))
+    );
 
   const periodsConfig = [
     { period: 'P1', time: '08:00 AM – 09:30 AM', baseFree: Math.floor(totalMembers * 0.85), baseBusy: Math.ceil(totalMembers * 0.15) },
@@ -104,11 +175,58 @@ export const WorkspacePage: React.FC = () => {
 
   const handleBackNavigation = () => {
     if (isAdmin) {
-      navigate('/admin/dashboard');
+      navigate('/admin');
+    } else if (currentUser.role === 'faculty') {
+      navigate('/faculty');
     } else {
       navigate('/student/dashboard');
     }
   };
+
+  if (deskId && (!deskLoaded || !membershipLoaded)) {
+    return (
+      <div className="min-h-screen bg-[#F6F5FB] flex items-center justify-center p-4 font-['Plus_Jakarta_Sans',sans-serif]">
+        <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center space-y-3 max-w-sm w-full">
+          <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-sm font-bold text-slate-700">Verifying workspace access...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (deskId && (!currentDesk || !hasDeskAccess || workspaceError)) {
+    return (
+      <div className="min-h-screen bg-[#F6F5FB] flex items-center justify-center p-4 font-['Plus_Jakarta_Sans',sans-serif]">
+        <div className="bg-white rounded-3xl border border-slate-200 shadow-lg p-8 text-center space-y-4 max-w-md w-full">
+          <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+            {!currentDesk ? <AlertTriangle className="w-6 h-6" /> : <Lock className="w-6 h-6" />}
+          </div>
+          <h2 className="text-xl font-black text-[#14264B]">
+            {workspaceError
+              ? 'Unable to Load Workspace'
+              : !currentDesk
+              ? 'Workspace Not Found or Inactive'
+              : 'Active Membership Required'}
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            {workspaceError
+              ? workspaceError
+              : !currentDesk
+              ? 'This official desk does not exist or is no longer active.'
+              : 'You must be an active member of this desk before opening its workspace.'}
+          </p>
+          <button
+            type="button"
+            onClick={handleBackNavigation}
+            className="px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-bold text-xs inline-flex items-center gap-2 cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to {isAdmin ? 'Admin Portal' : currentUser.role === 'faculty' ? 'Command Center' : 'My Desks'}</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   // Helper to determine if a user is free or busy for a given slot (deterministic based on user id and period)
   const getUserSlotStatus = (userId: string, day: string, period: string) => {
@@ -195,7 +313,7 @@ export const WorkspacePage: React.FC = () => {
               onClick={handleBackNavigation}
               className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold text-xs shadow-2xs transition-colors mb-2 cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> Back to {isAdmin ? 'Admin Dashboard' : 'My Desks'}
+              <ArrowLeft className="w-3.5 h-3.5" /> Back to {isAdmin ? 'Admin Portal' : 'My Desks'}
             </button>
             <div className="text-[11px] font-extrabold text-blue-600 uppercase tracking-wider flex items-center gap-1.5">
               <Building2 className="w-3.5 h-3.5" /> DESK WORKSPACE

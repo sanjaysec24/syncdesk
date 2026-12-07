@@ -1,13 +1,15 @@
 import React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Layers, Users, MessageSquare, Menu, Home } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
 
 export const BottomNav: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const { currentUser } = useApp();
 
   const bottomNavItems = [
-    { label: 'Home', path: '/workspace', icon: Home },
+    { label: 'Home', path: currentUser.role === 'faculty' ? '/faculty' : '/workspace', icon: Home },
     { label: 'Members', path: '/members', icon: Users },
     { label: 'Groups', path: '/groups', icon: Layers },
     { label: 'Chat', path: '/chat', icon: MessageSquare },

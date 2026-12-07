@@ -1,5 +1,12 @@
 export type Role = 'admin' | 'student' | 'faculty';
 
+export type FacultyOnboardingStep =
+  | 'VERIFY_EMAIL'
+  | 'PROFILE_COMPLETE'
+  | 'TIMETABLE'
+  | 'AVAILABLE_DESKS'
+  | 'DASHBOARD';
+
 export interface User {
   id: string;
   name: string;
@@ -8,20 +15,74 @@ export interface User {
   department: string;
   year?: string; // For students e.g. "3rd Year CSE"
   designation?: string; // For faculty e.g. "Associate Professor"
+  regNumber?: string;
+  employeeId?: string;
   avatar: string;
   status: 'free' | 'busy' | 'in-class' | 'in-lab' | 'offline';
   currentLocation?: string;
   bio?: string;
   phone?: string;
   skills?: string[];
+  emailVerified?: boolean;
   timetableSubmitted: boolean;
   profileCompleted: boolean;
   timetableCompleted?: boolean;
   timetableStatus?: 'DRAFT' | 'FINALIZED';
   deskJoined?: boolean;
+  deskDiscoverySkipped?: boolean;
+  deskDiscoveryCompleted?: boolean;
+  onboardingCompleted?: boolean;
+  currentOnboardingStep?: FacultyOnboardingStep;
+  joinedDeskIds?: string[];
+  pendingDeskRequestIds?: string[];
+  rejectedDeskRequestIds?: string[];
+  pendingMembershipRequests?: Record<
+    string,
+    {
+      requestId: string;
+      deskId: string;
+      uid: string;
+      role?: Role;
+      status: 'pending' | 'rejected' | 'approved';
+      requestedAt: string;
+      reviewedAt?: string;
+    }
+  >;
+  updatedAt?: string;
+  weeklyOffDays?: DayOfWeek[];
+  facultyTimetableClasses?: FacultyClassEntry[];
 }
 
 export type DayOfWeek = 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday';
+
+export type FacultyPeriodId = 'P1' | 'P2' | 'P3' | 'P4';
+
+export interface FacultyClassEntry {
+  id: string;
+  facultyUid?: string;
+  subCode: string;
+  subName: string;
+  day: DayOfWeek;
+  periodId: FacultyPeriodId;
+  slotId?: string; // Backward-compatible alias
+  startTime: string;
+  endTime: string;
+  slotTag: string; // Custom Slot Name / Identifier (e.g. "Slot I – Section A")
+  studentStrength: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface FacultyTimetableRecord {
+  uid: string;
+  role: 'faculty';
+  weeklyOffDays: DayOfWeek[];
+  facultyClasses: FacultyClassEntry[];
+  status: 'DRAFT' | 'FINALIZED';
+  createdAt: string;
+  updatedAt: string;
+  finalizedAt?: string;
+}
 
 export interface PeriodSlot {
   periodNumber: number; // 1 to 6
@@ -41,6 +102,8 @@ export interface GroupTeam {
   id: string;
   name: string;
   description: string;
+  purpose?: string;
+  department?: string;
   category: 'AICTE Idea Lab' | 'Capstone Project' | 'Department Club' | 'Research Cell' | 'Hackathon';
   leaderId: string;
   membersCount: number;
@@ -48,6 +111,15 @@ export interface GroupTeam {
   room: string;
   avatar: string;
   members: string[]; // user ids
+  joiningPolicy?: 'open' | 'approval' | 'restricted';
+  pendingRequests?: string[]; // user ids requesting to join
+  isFeatured?: boolean;
+  featured?: boolean;
+  featuredOrder?: number;
+  featuredRank?: number;
+  status?: 'active' | 'archived' | 'inactive';
+  isActive?: boolean;
+  createdAt?: string;
 }
 
 export interface NotificationItem {

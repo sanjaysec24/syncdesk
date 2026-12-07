@@ -21,7 +21,7 @@ export const GlobalBackButton: React.FC<{ fallbackPath?: string }> = ({ fallback
       return;
     }
 
-    if (path.includes('/student/dashboard') || path.includes('/admin/dashboard')) {
+    if (path.includes('/student/dashboard') || path.startsWith('/faculty') || path.startsWith('/admin')) {
       navigate('/');
       return;
     }
