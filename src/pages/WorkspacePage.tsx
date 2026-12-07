@@ -1,42 +1,418 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { auth } from '../lib/firebase';
-import { deskService, membershipService } from '../services';
-import { GroupTeam } from '../types';
-import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
+import {
+  availabilityService,
+  deskService,
+  membershipService
+} from '../services';
+import {
+  computeCurrentLiveAvailability,
+  computeSlotAvailability,
+  CurrentPeriodInfo,
+  getCurrentPeriodInfo,
+  MemberAvailabilityRecord,
+  TIMETABLE_DAYS,
+  TIMETABLE_SLOTS,
+  TimetableSlotMeta
+} from '../services/availabilityService';
+import { DayOfWeek, GroupTeam, Role, User } from '../types';
+import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
+import { BackButton } from '../components/common/BackButton';
+import { UserAvatar } from '../components/common/UserAvatar';
 import {
   Users,
   GraduationCap,
   UserCheck,
   Plus,
   Copy,
-  Settings,
   Search,
   ChevronRight,
   ArrowLeft,
-  Bell,
   Activity,
-  MoreHorizontal,
   Award,
   Star,
   Code,
   Calendar,
   Building2,
   X,
-  CheckCircle2,
   Clock,
-  Sparkles,
-  Filter,
   Layers,
   Lock,
-  AlertTriangle
+  AlertTriangle,
+  RefreshCw
 } from 'lucide-react';
+
+interface LiveAvailabilityCardProps {
+  variant: 'desktop' | 'mobile';
+  activeView: 'all' | 'faculty' | 'students';
+  viewRecords: MemberAvailabilityRecord[];
+  loading: boolean;
+  error: string;
+  onRetry: () => void;
+  currentPeriodInfo: CurrentPeriodInfo;
+  nowMs: number;
+  viewerUid: string;
+  viewerRecord?: MemberAvailabilityRecord;
+  updatingOwnStatus: boolean;
+  onToggleOwnStatus: (nextStatus: User['status']) => void;
+  onSelectSlot: (day: DayOfWeek, slot: TimetableSlotMeta) => void;
+}
+
+const LiveAvailabilityCard: React.FC<LiveAvailabilityCardProps> = ({
+  variant,
+  activeView,
+  viewRecords,
+  loading,
+  error,
+  onRetry,
+  currentPeriodInfo,
+  nowMs,
+  viewerUid,
+  viewerRecord,
+  updatingOwnStatus,
+  onToggleOwnStatus,
+  onSelectSlot
+}) => {
+  const currentLiveSummary = useMemo(
+    () => computeCurrentLiveAvailability(viewRecords, currentPeriodInfo, nowMs),
+    [viewRecords, currentPeriodInfo, nowMs]
+  );
+
+  const slotMatrix = useMemo(() => {
+    const matrix: Record<string, ReturnType<typeof computeSlotAvailability>> = {};
+    TIMETABLE_DAYS.forEach(day => {
+      TIMETABLE_SLOTS.forEach(slot => {
+        matrix[`${day}_${slot.id}`] = computeSlotAvailability(
+          viewRecords,
+          day,
+          slot,
+          currentPeriodInfo,
+          nowMs
+        );
+      });
+    });
+    return matrix;
+  }, [viewRecords, currentPeriodInfo, nowMs]);
+
+  const hasRecords = viewRecords.length > 0;
+  const hasEvaluatedLiveData = !loading && !error && hasRecords && currentLiveSummary.evaluatedCount > 0;
+  const isAllUnavailable = !loading && !error && hasRecords && currentLiveSummary.evaluatedCount === 0;
+  const viewerLiveStatus: User['status'] = viewerRecord?.user?.status || 'free';
+  const isViewerFree = viewerLiveStatus === 'free';
+
+  return (
+    <div className="bg-white rounded-[22px] p-5 sm:p-6 border border-slate-200/80 shadow-2xs space-y-5">
+      {/* Header Row */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
+            <Activity className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="font-black text-slate-900 text-sm">LIVE AVAILABILITY</h3>
+            <p className="text-xs text-slate-500 font-semibold">
+              {activeView.toUpperCase()} View • {viewRecords.length}{' '}
+              {viewRecords.length === 1 ? 'Member' : 'Members'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {viewerRecord?.user && (
+            <div className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-xl p-1 text-[11px] font-bold">
+              <span className="text-slate-500 px-1.5">My Status:</span>
+              <button
+                type="button"
+                disabled={updatingOwnStatus}
+                onClick={() => onToggleOwnStatus('free')}
+                className={`px-2 py-0.5 rounded-lg transition-colors cursor-pointer disabled:opacity-60 ${
+                  isViewerFree
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-600 hover:bg-slate-200/70'
+                }`}
+              >
+                Free
+              </button>
+              <button
+                type="button"
+                disabled={updatingOwnStatus}
+                onClick={() => onToggleOwnStatus('busy')}
+                className={`px-2 py-0.5 rounded-lg transition-colors cursor-pointer disabled:opacity-60 ${
+                  !isViewerFree
+                    ? 'bg-rose-600 text-white'
+                    : 'text-slate-600 hover:bg-slate-200/70'
+                }`}
+              >
+                Busy
+              </button>
+            </div>
+          )}
+
+          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 text-xs font-bold">
+            <Clock className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+            <span>{currentPeriodInfo.formattedDateTime}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Live Summary Strip */}
+      <div className={`grid gap-3 ${variant === 'mobile' ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'}`}>
+        <div className="bg-[#EBF7EE] rounded-2xl p-4 border border-emerald-200/60 flex items-center justify-between">
+          <div>
+            <span className="text-xs font-extrabold text-emerald-800 uppercase tracking-wider">
+              Free Now
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-black text-[#16803D] mt-0.5 tabular-nums">
+              {loading ? '—' : hasEvaluatedLiveData ? currentLiveSummary.freeCount : '—'}
+            </h2>
+          </div>
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white/80 text-[#16803D] flex items-center justify-center shadow-xs shrink-0">
+            <Users className="w-5 h-5 sm:w-6 sm:h-6" />
+          </div>
+        </div>
+
+        <div className="bg-[#FDF2F2] rounded-2xl p-4 border border-rose-200/60 flex items-center justify-between">
+          <div>
+            <span className="text-xs font-extrabold text-rose-800 uppercase tracking-wider">
+              Busy Now
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-black text-[#D92D35] mt-0.5 tabular-nums">
+              {loading ? '—' : hasEvaluatedLiveData ? currentLiveSummary.busyCount : '—'}
+            </h2>
+          </div>
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white/80 text-[#D92D35] flex items-center justify-center shadow-xs shrink-0">
+            <Users className="w-5 h-5 sm:w-6 sm:h-6" />
+          </div>
+        </div>
+
+        <div
+          className={`rounded-2xl p-4 border flex items-center justify-between ${
+            variant === 'mobile' ? 'col-span-2' : ''
+          } ${
+            currentPeriodInfo.currentSlot
+              ? 'bg-[#FEF9EC] border-amber-200/80'
+              : 'bg-slate-50 border-slate-200/80'
+          }`}
+        >
+          <div>
+            <span
+              className={`text-xs font-extrabold uppercase tracking-wider ${
+                currentPeriodInfo.currentSlot ? 'text-amber-800' : 'text-slate-500'
+              }`}
+            >
+              Current Period
+            </span>
+            {currentPeriodInfo.currentSlot ? (
+              <>
+                <h4 className="text-sm font-black text-amber-900 mt-1">
+                  {currentPeriodInfo.currentSlot.id} • {currentPeriodInfo.currentSlot.timeRange}
+                </h4>
+                <p className="text-[11px] font-semibold text-amber-700 mt-0.5">
+                  {currentPeriodInfo.currentDay} • Active Now
+                </p>
+              </>
+            ) : (
+              <>
+                <h4 className="text-sm font-black text-slate-800 mt-1">
+                  {currentPeriodInfo.noActiveMessage}
+                </h4>
+                <p className="text-[11px] font-medium text-slate-500 mt-0.5">
+                  Outside scheduled timetable hours
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Availability States (Loading / Error / Empty / Unavailable / 6x4 Grid) */}
+      {loading ? (
+        <div className="space-y-2.5 pt-1" aria-busy="true">
+          <div className="h-10 rounded-xl bg-slate-100 animate-pulse" />
+          {[0, 1, 2, 3].map(idx => (
+            <div key={idx} className="h-14 rounded-xl bg-slate-100/80 animate-pulse" />
+          ))}
+        </div>
+      ) : error ? (
+        <div className="p-5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-extrabold">Availability Data Unavailable</div>
+              <p className="text-rose-700 mt-0.5">{error}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="px-3.5 py-2 rounded-xl bg-white border border-rose-200 text-xs font-bold text-rose-700 hover:bg-rose-50 inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
+        </div>
+      ) : !hasRecords ? (
+        <div className="p-8 rounded-2xl bg-slate-50 border border-slate-200/80 text-center space-y-2">
+          <Users className="w-8 h-8 text-slate-400 mx-auto" />
+          <h4 className="text-sm font-extrabold text-[#14264B]">
+            No members in this view
+          </h4>
+          <p className="text-xs text-slate-500">
+            Live availability slots will populate automatically once members match this view.
+          </p>
+        </div>
+      ) : isAllUnavailable ? (
+        <div className="p-6 rounded-2xl bg-amber-50/70 border border-amber-200 text-center space-y-2">
+          <AlertTriangle className="w-7 h-7 text-amber-600 mx-auto" />
+          <h4 className="text-sm font-extrabold text-amber-950">
+            Availability data is currently unavailable
+          </h4>
+          <p className="text-xs text-amber-800">
+            Member schedule or profile records could not be retrieved right now.
+          </p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-1 px-4 py-2 rounded-xl bg-white border border-amber-200 text-xs font-bold text-amber-900 hover:bg-amber-50 inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Reload Availability</span>
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 px-0.5">
+            <span>Tap any slot to inspect Free &amp; Busy members</span>
+            {currentLiveSummary.unavailableCount > 0 && (
+              <span className="text-amber-700 font-bold">
+                {currentLiveSummary.unavailableCount} member(s) unavailable
+              </span>
+            )}
+          </div>
+
+          <div className="overflow-x-auto rounded-2xl border border-slate-200/80">
+            <table className="w-full text-center border-collapse text-xs min-w-[560px]">
+              <thead>
+                <tr className="bg-slate-50/90 border-b border-slate-200/80 text-slate-600">
+                  <th className="py-3 px-3 text-left font-extrabold uppercase tracking-wider text-[11px] sticky left-0 z-10 bg-slate-50 border-r border-slate-200/70 w-32">
+                    Day
+                  </th>
+                  {TIMETABLE_SLOTS.map(slot => {
+                    const isActiveSlot = currentPeriodInfo.currentSlot?.id === slot.id;
+                    return (
+                      <th
+                        key={slot.id}
+                        className={`py-2.5 px-2 border-r last:border-r-0 border-slate-200/60 transition-colors ${
+                          isActiveSlot ? 'bg-amber-50/90 text-amber-950' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-center gap-1.5 font-extrabold text-[11px]">
+                          <span>{slot.timeRange}</span>
+                          {isActiveSlot && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-extrabold uppercase">
+                              Live
+                            </span>
+                          )}
+                        </div>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {TIMETABLE_DAYS.map(day => {
+                  const isToday = currentPeriodInfo.currentDay === day;
+
+                  return (
+                    <tr
+                      key={day}
+                      className={`transition-colors ${
+                        isToday ? 'bg-blue-50/25' : 'hover:bg-slate-50/50'
+                      }`}
+                    >
+                      <td
+                        className={`py-3 px-3 text-left font-extrabold sticky left-0 z-10 border-r border-slate-200/70 ${
+                          isToday
+                            ? 'bg-blue-50/90 text-[#14264B] border-l-4 border-l-[#2563EB]'
+                            : 'bg-white text-slate-900'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-xs">{day}</span>
+                          {isToday && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-[#2563EB] text-white text-[9px] font-bold uppercase">
+                              Today
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      {TIMETABLE_SLOTS.map(slot => {
+                        const summary = slotMatrix[`${day}_${slot.id}`];
+                        const isCurrentCell =
+                          isToday && currentPeriodInfo.currentSlot?.id === slot.id;
+                        const cellUnavailable = !summary || summary.evaluatedCount === 0;
+
+                        return (
+                          <td
+                            key={slot.id}
+                            className={`p-1.5 border-r last:border-r-0 border-slate-100 align-middle ${
+                              isCurrentCell ? 'bg-amber-50/50' : ''
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onSelectSlot(day, slot)}
+                              className={`w-full p-2 rounded-xl border transition-all cursor-pointer flex flex-col items-stretch gap-1 ${
+                                isCurrentCell
+                                  ? 'bg-amber-50/90 border-amber-400 ring-2 ring-amber-300/60 hover:border-amber-500'
+                                  : 'bg-slate-50/60 border-slate-200/80 hover:bg-blue-50/60 hover:border-blue-300'
+                              }`}
+                            >
+                              {cellUnavailable ? (
+                                <span className="text-[11px] font-semibold text-slate-500 py-1.5">
+                                  Unavailable
+                                </span>
+                              ) : (
+                                <>
+                                  <div className="flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-lg bg-[#EBF7EE] border border-emerald-200/70 text-[#16803D] text-[11px] font-bold tabular-nums">
+                                    <span className="inline-flex items-center gap-1">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-[#16803D]" />
+                                      <span>Free</span>
+                                    </span>
+                                    <span>{summary.freeCount}</span>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-lg bg-[#FDF2F2] border border-rose-200/70 text-[#D92D35] text-[11px] font-bold tabular-nums">
+                                    <span className="inline-flex items-center gap-1">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-[#D92D35]" />
+                                      <span>Busy</span>
+                                    </span>
+                                    <span>{summary.busyCount}</span>
+                                  </div>
+                                </>
+                              )}
+                            </button>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 export const WorkspacePage: React.FC = () => {
   const { deskId } = useParams<{ deskId: string }>();
-  const { users, groups, currentUser, chatMessages, sendChatMessage, notifications } = useApp();
+  const { groups, currentUser, chatMessages, sendChatMessage, updateUserProfile } = useApp();
   const navigate = useNavigate();
 
   const activeUid = auth.currentUser?.uid || currentUser.id;
@@ -44,16 +420,58 @@ export const WorkspacePage: React.FC = () => {
 
   const [officialDesk, setOfficialDesk] = useState<GroupTeam | null>(null);
   const [deskLoaded, setDeskLoaded] = useState(!deskId);
+  const [fallbackOfficialDesks, setFallbackOfficialDesks] = useState<GroupTeam[]>([]);
   const [activeMembershipDeskIds, setActiveMembershipDeskIds] = useState<string[]>([]);
   const [membershipLoaded, setMembershipLoaded] = useState(!deskId);
   const [memberCountsByDeskId, setMemberCountsByDeskId] = useState<Record<string, number>>({});
   const [workspaceError, setWorkspaceError] = useState('');
 
+  // Real-time desk members & availability state
+  const [deskMembershipEntries, setDeskMembershipEntries] = useState<
+    Array<{ uid: string; role: Role }>
+  >([]);
+  const [membersLoaded, setMembersLoaded] = useState(false);
+  const [membersError, setMembersError] = useState('');
+  const [availabilityRecords, setAvailabilityRecords] = useState<MemberAvailabilityRecord[]>([]);
+  const [availabilityLoading, setAvailabilityLoading] = useState(true);
+  const [availabilityError, setAvailabilityError] = useState('');
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [updatingOwnStatus, setUpdatingOwnStatus] = useState(false);
+
+  // Live current clock (updated every 30s so active slot stays accurate)
+  const [now, setNow] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      setNow(new Date());
+    }, 30_000);
+    return () => window.clearInterval(intervalId);
+  }, []);
+
+  const currentPeriodInfo = useMemo(() => getCurrentPeriodInfo(now), [now]);
+
+  // Subscribe to desk metadata & viewer memberships
   useEffect(() => {
     if (!deskId) {
       setDeskLoaded(true);
       setMembershipLoaded(true);
-      return;
+
+      const unsubOfficial = deskService.subscribeToOfficialDesks(desks => {
+        setFallbackOfficialDesks(desks);
+      });
+      const unsubUserMemberships = membershipService.subscribeToUserDeskMemberships(
+        activeUid,
+        state => {
+          setActiveMembershipDeskIds(state.activeDeskIds);
+        }
+      );
+      const unsubCounts = membershipService.subscribeToDeskMemberCounts(counts => {
+        setMemberCountsByDeskId(counts);
+      });
+      return () => {
+        unsubOfficial();
+        unsubUserMemberships();
+        unsubCounts();
+      };
     }
 
     setDeskLoaded(false);
@@ -95,7 +513,99 @@ export const WorkspacePage: React.FC = () => {
     };
   }, [deskId, activeUid]);
 
-  const currentDesk = deskId ? officialDesk : groups[0] || null;
+  const currentDesk = useMemo(() => {
+    if (deskId) return officialDesk;
+    if (fallbackOfficialDesks.length > 0) {
+      const firstJoined = fallbackOfficialDesks.find(d => activeMembershipDeskIds.includes(d.id));
+      return firstJoined || fallbackOfficialDesks[0];
+    }
+    return groups[0] || null;
+  }, [deskId, officialDesk, fallbackOfficialDesks, activeMembershipDeskIds, groups]);
+
+  const effectiveDeskId = deskId || currentDesk?.id || '';
+
+  // Subscribe to real-time desk members list for effectiveDeskId
+  useEffect(() => {
+    if (!effectiveDeskId) {
+      setDeskMembershipEntries([]);
+      setMembersLoaded(true);
+      return;
+    }
+
+    setMembersLoaded(false);
+    setMembersError('');
+
+    const unsubMembers = membershipService.subscribeToDeskMembers(
+      effectiveDeskId,
+      entries => {
+        setDeskMembershipEntries(entries);
+        setMembersLoaded(true);
+      },
+      err => {
+        setMembersError(err.message || 'Unable to load desk members.');
+        setMembersLoaded(true);
+      }
+    );
+
+    return () => unsubMembers();
+  }, [effectiveDeskId, retryNonce]);
+
+  // Combine deskMembers entries with any legacy leaderId/members fields on the desk document
+  const mergedMemberEntries = useMemo(() => {
+    const map = new Map<string, Role>();
+    deskMembershipEntries.forEach(entry => {
+      map.set(entry.uid, entry.role);
+    });
+    if (currentDesk?.leaderId && !map.has(currentDesk.leaderId)) {
+      map.set(currentDesk.leaderId, 'faculty');
+    }
+    if (Array.isArray(currentDesk?.members)) {
+      currentDesk.members.forEach(uid => {
+        if (uid && !map.has(uid)) {
+          map.set(uid, 'student');
+        }
+      });
+    }
+    return Array.from(map.entries()).map(([uid, role]) => ({ uid, role }));
+  }, [deskMembershipEntries, currentDesk?.leaderId, currentDesk?.members]);
+
+  const memberEntriesKey = useMemo(
+    () => mergedMemberEntries.map(e => `${e.uid}:${e.role}`).sort().join('|'),
+    [mergedMemberEntries]
+  );
+
+  // Subscribe to real-time Firestore availability (users, timetables, and permitted presence)
+  useEffect(() => {
+    if (!membersLoaded) {
+      setAvailabilityLoading(true);
+      return;
+    }
+
+    if (mergedMemberEntries.length === 0) {
+      setAvailabilityRecords([]);
+      setAvailabilityLoading(false);
+      setAvailabilityError('');
+      return;
+    }
+
+    setAvailabilityLoading(true);
+    setAvailabilityError('');
+
+    const unsubAvailability = availabilityService.subscribeToDeskMembersAvailability(
+      mergedMemberEntries,
+      {
+        viewerUid: activeUid,
+        canReadAllPresence: isAdmin
+      },
+      ({ records, loading, error }) => {
+        setAvailabilityRecords(records);
+        setAvailabilityLoading(loading);
+        setAvailabilityError(error);
+      }
+    );
+
+    return () => unsubAvailability();
+  }, [membersLoaded, memberEntriesKey, activeUid, isAdmin, retryNonce]);
 
   const [activeView, setActiveView] = useState<'all' | 'faculty' | 'students'>('all');
   const [rightTab, setRightTab] = useState<'members' | 'chat' | 'settings'>('members');
@@ -103,41 +613,80 @@ export const WorkspacePage: React.FC = () => {
   const [chatInput, setChatInput] = useState('');
   const [copied, setCopied] = useState(false);
 
-  // Mobile specific state
-  const [mobileSelectedDay, setMobileSelectedDay] = useState<string>('Monday');
+  // Mobile member filter state
   const [mobileMemberSearch, setMobileMemberSearch] = useState('');
   const [mobileMemberRole, setMobileMemberRole] = useState<'all' | 'student' | 'faculty'>('all');
 
   // Interactive Availability Drawer State
-  const [selectedSlot, setSelectedSlot] = useState<{ day: string; period: string; time: string } | null>(null);
+  const [selectedSlot, setSelectedSlot] = useState<{ day: DayOfWeek; slot: TimetableSlotMeta } | null>(
+    null
+  );
   const [drawerSearch, setDrawerSearch] = useState('');
   const [drawerRoleFilter, setDrawerRoleFilter] = useState<'all' | 'faculty' | 'students'>('all');
   const [drawerStatusFilter, setDrawerStatusFilter] = useState<'all' | 'free' | 'busy'>('all');
 
-  const categoryUsers = users.filter(u => {
-    if (activeView === 'faculty') return u.role === 'faculty';
-    if (activeView === 'students') return u.role === 'student';
-    return true;
-  });
+  // Derived real member lists
+  const viewRecords = useMemo(() => {
+    return availabilityRecords.filter(rec => {
+      const role = rec.user?.role || rec.fallbackRole;
+      if (activeView === 'faculty') return role === 'faculty';
+      if (activeView === 'students') return role === 'student';
+      return true;
+    });
+  }, [availabilityRecords, activeView]);
 
-  const filteredUsers = categoryUsers.filter(u =>
-    u.name.toLowerCase().includes(memberSearch.toLowerCase()) ||
-    u.department.toLowerCase().includes(memberSearch.toLowerCase())
+  const realMemberProfiles = useMemo(() => {
+    return availabilityRecords
+      .filter(rec => Boolean(rec.user))
+      .map(rec => rec.user as User);
+  }, [availabilityRecords]);
+
+  const categoryProfiles = useMemo(() => {
+    return viewRecords
+      .filter(rec => Boolean(rec.user))
+      .map(rec => rec.user as User);
+  }, [viewRecords]);
+
+  const filteredUsers = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    return categoryProfiles.filter(
+      u =>
+        (u.name || '').toLowerCase().includes(q) ||
+        (u.department || '').toLowerCase().includes(q)
+    );
+  }, [categoryProfiles, memberSearch]);
+
+  const mobileFilteredUsers = useMemo(() => {
+    const q = mobileMemberSearch.trim().toLowerCase();
+    return realMemberProfiles.filter(u => {
+      const matchesSearch =
+        (u.name || '').toLowerCase().includes(q) ||
+        (u.department || '').toLowerCase().includes(q);
+      const matchesRole = mobileMemberRole === 'all' || u.role === mobileMemberRole;
+      return matchesSearch && matchesRole;
+    });
+  }, [realMemberProfiles, mobileMemberSearch, mobileMemberRole]);
+
+  const facultyCount = useMemo(
+    () => availabilityRecords.filter(r => (r.user?.role || r.fallbackRole) === 'faculty').length,
+    [availabilityRecords]
   );
-
-  const mobileFilteredUsers = users.filter(u => {
-    const matchesSearch = u.name.toLowerCase().includes(mobileMemberSearch.toLowerCase()) ||
-                          u.department.toLowerCase().includes(mobileMemberSearch.toLowerCase());
-    const matchesRole = mobileMemberRole === 'all' || u.role === mobileMemberRole;
-    return matchesSearch && matchesRole;
-  });
-
-  const facultyCount = users.filter(u => u.role === 'faculty').length;
-  const studentCount = users.filter(u => u.role === 'student').length;
-  const deskMemberCount = currentDesk
-    ? memberCountsByDeskId[currentDesk.id] ?? currentDesk.membersCount ?? users.length
-    : users.length;
-  const totalMembers = activeView === 'faculty' ? facultyCount : activeView === 'students' ? studentCount : deskMemberCount;
+  const studentCount = useMemo(
+    () => availabilityRecords.filter(r => (r.user?.role || r.fallbackRole) === 'student').length,
+    [availabilityRecords]
+  );
+  const allDeskMembersCount =
+    mergedMemberEntries.length > 0
+      ? mergedMemberEntries.length
+      : currentDesk
+      ? memberCountsByDeskId[currentDesk.id] ?? currentDesk.membersCount ?? 0
+      : 0;
+  const totalMembers =
+    activeView === 'faculty'
+      ? facultyCount
+      : activeView === 'students'
+      ? studentCount
+      : allDeskMembersCount;
 
   const hasDeskAccess =
     !deskId ||
@@ -149,16 +698,15 @@ export const WorkspacePage: React.FC = () => {
           (Array.isArray(currentDesk.members) && currentDesk.members.includes(activeUid)))
     );
 
-  const periodsConfig = [
-    { period: 'P1', time: '08:00 AM – 09:30 AM', baseFree: Math.floor(totalMembers * 0.85), baseBusy: Math.ceil(totalMembers * 0.15) },
-    { period: 'P2', time: '09:45 AM – 11:15 AM', baseFree: Math.floor(totalMembers * 0.8), baseBusy: Math.ceil(totalMembers * 0.2) },
-    { period: 'P3', time: '11:30 AM – 12:15 PM', baseFree: Math.floor(totalMembers * 0.75), baseBusy: Math.ceil(totalMembers * 0.25), isCurrent: true },
-    { period: 'P4', time: '12:15 PM – 01:00 PM', baseFree: Math.floor(totalMembers * 0.78), baseBusy: Math.ceil(totalMembers * 0.22) },
-    { period: 'P5', time: '01:30 PM – 03:00 PM', baseFree: Math.floor(totalMembers * 0.88), baseBusy: Math.ceil(totalMembers * 0.12) },
-    { period: 'P6', time: '03:15 PM – 04:45 PM', baseFree: Math.floor(totalMembers * 0.92), baseBusy: Math.ceil(totalMembers * 0.08) }
-  ];
-
-  const daysConfig = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const handleToggleOwnStatus = async (nextStatus: User['status']) => {
+    if (!activeUid || updatingOwnStatus) return;
+    setUpdatingOwnStatus(true);
+    try {
+      await updateUserProfile({ status: nextStatus }, { preserveProfileCompleted: true });
+    } finally {
+      setUpdatingOwnStatus(false);
+    }
+  };
 
   const handleCopyLink = () => {
     navigator.clipboard.writeText(window.location.href);
@@ -175,7 +723,7 @@ export const WorkspacePage: React.FC = () => {
 
   const handleBackNavigation = () => {
     if (isAdmin) {
-      navigate('/admin');
+      navigate('/admin/dashboard');
     } else if (currentUser.role === 'faculty') {
       navigate('/faculty');
     } else {
@@ -228,93 +776,62 @@ export const WorkspacePage: React.FC = () => {
     );
   }
 
-  // Helper to determine if a user is free or busy for a given slot (deterministic based on user id and period)
-  const getUserSlotStatus = (userId: string, day: string, period: string) => {
-    const charCodeSum = userId.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-    const dayIndex = daysConfig.indexOf(day);
-    const periodIndex = periodsConfig.findIndex(p => p.period === period);
-    const val = (charCodeSum + dayIndex * 7 + periodIndex * 13) % 10;
-    return val < 3 ? 'busy' : 'free';
-  };
+  // Real-time drawer slot inspection
+  const selectedSlotSummary = selectedSlot
+    ? computeSlotAvailability(
+        viewRecords,
+        selectedSlot.day,
+        selectedSlot.slot,
+        currentPeriodInfo,
+        now.getTime()
+      )
+    : null;
 
-  // Compute members for selected slot in drawer
-  const slotMembers = selectedSlot ? categoryUsers.map(u => {
-    const status = getUserSlotStatus(u.id, selectedSlot.day, selectedSlot.period);
-    return { ...u, slotStatus: status };
-  }) : [];
-
-  const slotFreeCount = slotMembers.filter(m => m.slotStatus === 'free').length;
-  const slotBusyCount = slotMembers.filter(m => m.slotStatus === 'busy').length;
+  const slotMembers = selectedSlotSummary ? selectedSlotSummary.members : [];
+  const slotFreeCount = selectedSlotSummary ? selectedSlotSummary.freeCount : 0;
+  const slotBusyCount = selectedSlotSummary ? selectedSlotSummary.busyCount : 0;
 
   const filteredDrawerMembers = slotMembers.filter(m => {
-    const matchesSearch = m.name.toLowerCase().includes(drawerSearch.toLowerCase()) ||
-                          m.department.toLowerCase().includes(drawerSearch.toLowerCase());
-    const matchesRole = drawerRoleFilter === 'all' || m.role === drawerRoleFilter;
+    const q = drawerSearch.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      m.name.toLowerCase().includes(q) ||
+      m.department.toLowerCase().includes(q);
+    const matchesRole =
+      drawerRoleFilter === 'all' ||
+      (drawerRoleFilter === 'faculty' && m.role === 'faculty') ||
+      (drawerRoleFilter === 'students' && m.role === 'student');
     const matchesStatus = drawerStatusFilter === 'all' || m.slotStatus === drawerStatusFilter;
     return matchesSearch && matchesRole && matchesStatus;
   });
 
+  const viewerRecord = availabilityRecords.find(r => r.uid === activeUid);
+  const combinedAvailabilityLoading = !membersLoaded || availabilityLoading;
+  const combinedAvailabilityError = membersError || availabilityError;
+
   return (
-    <div className="min-h-screen bg-[#F6F5FB] font-['Plus_Jakarta_Sans',sans-serif] text-slate-800 pb-24 lg:pb-12 relative overflow-x-hidden">
-      
-      {/* =========================================
-          1. MAIN HEADER (74px height, image-only logos)
-         ========================================= */}
-      <div className="sticky top-5 z-40 w-[94%] max-w-[1500px] mx-auto">
-        <header className="bg-white rounded-[20px] sm:rounded-[24px] border border-slate-200/80 shadow-xl shadow-indigo-950/8 px-6 sm:px-8 py-3.5 flex items-center justify-between">
-        <div className="flex items-center">
-          <InstitutionalLogos compact />
-        </div>
-
-        <div className="flex items-center gap-3">
-          {/* Role Badge */}
-          <div className="hidden sm:flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-blue-50 border border-blue-100 text-blue-700 text-xs font-bold uppercase tracking-wider">
-            <span className="w-2 h-2 rounded-full bg-blue-600"></span>
-            <span>{currentUser.role}</span>
-          </div>
-
-          {/* Notification bell */}
-          <button
-            onClick={() => navigate('/notifications')}
-            className="relative p-2.5 rounded-full bg-slate-100 hover:bg-slate-200/70 text-slate-600 transition-colors cursor-pointer"
-          >
-            <Bell className="w-4 h-4" />
-            {notifications.filter(n => !n.read).length > 0 && (
-              <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-rose-500"></span>
-            )}
-          </button>
-
-          {/* User Avatar Initials */}
-          <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
-            <img
-              src={currentUser.avatar}
-              alt={currentUser.name}
-              className="w-9 h-9 rounded-full object-cover border-2 border-white shadow-xs"
-            />
-            <span className="text-xs font-bold text-slate-800 hidden md:inline">
-              {currentUser.name.split(' ')[0]} {currentUser.name.split(' ')[1]?.[0]}.
-            </span>
-          </div>
-        </div>
-      </header>
-      </div>
+    <div className="min-h-screen bg-[#F6F7FB] font-['Plus_Jakarta_Sans',sans-serif] text-slate-800 pb-24 lg:pb-12 relative overflow-x-hidden">
+      <Header />
 
       {/* =========================================
-          MAIN CONTAINER (max-w-[1600px], padding)
+          MAIN CONTAINER
          ========================================= */}
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-6 space-y-6 w-full max-w-full">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5 w-full">
+        <BackButton
+          fallbackPath={isAdmin ? '/admin/dashboard' : currentUser.role === 'faculty' ? '/faculty' : '/student/dashboard'}
+          onBeforeNavigate={() => {
+            if (selectedSlot) {
+              setSelectedSlot(null);
+              return true;
+            }
+          }}
+        />
 
         {/* =========================================
             2. DESK TITLE SECTION
            ========================================= */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
-            <button
-              onClick={handleBackNavigation}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold text-xs shadow-2xs transition-colors mb-2 cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" /> Back to {isAdmin ? 'Admin Portal' : 'My Desks'}
-            </button>
             <div className="text-[11px] font-extrabold text-blue-600 uppercase tracking-wider flex items-center gap-1.5">
               <Building2 className="w-3.5 h-3.5" /> DESK WORKSPACE
             </div>
@@ -350,11 +867,10 @@ export const WorkspacePage: React.FC = () => {
         {/* =========================================================================
             3. DESKTOP THREE-COLUMN GRID LAYOUT (Hidden on mobile/tablet < 1024px)
            ======================================================================== */}
-        <div 
+        <div
           className="hidden lg:grid grid-cols-1 lg:grid-cols-12 gap-4 items-start w-full"
           style={{ gridTemplateColumns: 'minmax(240px, 0.58fr) minmax(500px, 1.5fr) minmax(340px, 1fr)' }}
         >
-          
           {/* LEFT COLUMN — VIEWS & ORGANIZATION */}
           <div className="bg-white rounded-[22px] p-5 border border-slate-200/80 shadow-2xs space-y-6">
             <div className="space-y-2">
@@ -371,7 +887,7 @@ export const WorkspacePage: React.FC = () => {
                     <span>All Members</span>
                   </div>
                   <span className={`px-2 py-0.5 rounded-full text-[11px] ${activeView === 'all' ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-600'}`}>
-                    {currentDesk?.membersCount || users.length}
+                    {allDeskMembersCount}
                   </span>
                 </button>
 
@@ -412,7 +928,7 @@ export const WorkspacePage: React.FC = () => {
               <div className="space-y-1">
                 {isAdmin && (
                   <button
-                    onClick={() => navigate(`/desks/${deskId}/groups`)}
+                    onClick={() => navigate(`/desks/${effectiveDeskId}/groups`)}
                     className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-2xl text-xs font-bold text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -435,7 +951,7 @@ export const WorkspacePage: React.FC = () => {
               <div className="space-y-1">
                 {isAdmin && (
                   <button
-                    onClick={() => navigate(`/desks/${deskId}/groups`)}
+                    onClick={() => navigate(`/desks/${effectiveDeskId}/groups`)}
                     className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-2xl text-xs font-bold text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -458,90 +974,22 @@ export const WorkspacePage: React.FC = () => {
             </div>
           </div>
 
-          {/* CENTER COLUMN — LIVE AVAILABILITY & TIMETABLE MATRIX */}
-          <div className="bg-white rounded-[22px] p-6 border border-slate-200/80 shadow-2xs space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
-                  <Activity className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-black text-slate-900 text-sm">LIVE AVAILABILITY</h3>
-                  <p className="text-xs text-slate-500 font-semibold">{activeView.toUpperCase()} View • {totalMembers} Members</p>
-                </div>
-              </div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 text-xs font-bold">
-                <span>📅 Monday, 23 Nov 2026 • 03:27 PM</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="bg-[#EBF7EE] rounded-2xl p-4 border border-emerald-200/60 flex items-center justify-between">
-                <div>
-                  <span className="text-xs font-extrabold text-emerald-800 uppercase tracking-wider">Free</span>
-                  <h2 className="text-3xl font-black text-[#16803D] mt-0.5">{Math.floor(totalMembers * 0.78)}</h2>
-                </div>
-                <div className="w-12 h-12 rounded-2xl bg-white/80 text-[#16803D] flex items-center justify-center shadow-xs"><Users className="w-6 h-6" /></div>
-              </div>
-              <div className="bg-[#FDF2F2] rounded-2xl p-4 border border-rose-200/60 flex items-center justify-between">
-                <div>
-                  <span className="text-xs font-extrabold text-rose-800 uppercase tracking-wider">Busy</span>
-                  <h2 className="text-3xl font-black text-[#D92D35] mt-0.5">{Math.ceil(totalMembers * 0.22)}</h2>
-                </div>
-                <div className="w-12 h-12 rounded-2xl bg-white/80 text-[#D92D35] flex items-center justify-center shadow-xs"><Users className="w-6 h-6" /></div>
-              </div>
-              <div className="bg-[#FEF9EC] rounded-2xl p-4 border border-amber-200/80 flex items-center justify-between sm:col-span-1">
-                <div>
-                  <span className="text-xs font-extrabold text-amber-800 uppercase tracking-wider">Current Period</span>
-                  <h4 className="text-sm font-black text-amber-900 mt-1">P3 • 11:30 AM – 12:15 PM</h4>
-                </div>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto pt-2">
-              <table className="w-full text-center border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50/80 border-b border-slate-200/80 font-extrabold text-slate-500 uppercase tracking-wider text-[11px]">
-                    <th className="py-3 px-2 text-left">Period</th>
-                    {daysConfig.map(day => (<th key={day} className="py-3 px-2">{day.slice(0, 3)}</th>))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {periodsConfig.map(row => (
-                    <tr key={row.period} className={`hover:bg-slate-50/50 transition-colors ${row.isCurrent ? 'bg-amber-50/40 border-l-4 border-amber-500' : ''}`}>
-                      <td className="py-3 px-2 text-left font-bold text-slate-900 bg-slate-50/30">
-                        <div>{row.period}</div>
-                        <div className="text-[10px] text-slate-400 font-normal">{row.time}</div>
-                      </td>
-                      {daysConfig.map((day, idx) => {
-                        const offset = (idx * 2) - 3;
-                        const freeCount = Math.max(5, row.baseFree + (offset % 3));
-                        const busyCount = totalMembers - freeCount;
-                        return (
-                          <td key={day} className="py-2 px-1 text-[11px]">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedSlot({ day, period: row.period, time: row.time })}
-                              className="w-full flex flex-col items-center justify-center gap-0.5 bg-slate-50/80 hover:bg-blue-50/80 hover:border-blue-400 p-2 rounded-xl border border-slate-200/80 transition-all cursor-pointer group shadow-2xs"
-                            >
-                              <div className="flex items-center gap-1 text-[#16803D] font-bold">
-                                <span className="w-1.5 h-1.5 rounded-full bg-[#16803D]"></span>
-                                <span>Free {freeCount}</span>
-                              </div>
-                              <div className="flex items-center gap-1 text-[#D92D35] font-bold">
-                                <span className="w-1.5 h-1.5 rounded-full bg-[#D92D35]"></span>
-                                <span>Busy {busyCount}</span>
-                              </div>
-                            </button>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          {/* CENTER COLUMN — LIVE AVAILABILITY & 6x4 TIMETABLE MATRIX */}
+          <LiveAvailabilityCard
+            variant="desktop"
+            activeView={activeView}
+            viewRecords={viewRecords}
+            loading={combinedAvailabilityLoading}
+            error={combinedAvailabilityError}
+            onRetry={() => setRetryNonce(n => n + 1)}
+            currentPeriodInfo={currentPeriodInfo}
+            nowMs={now.getTime()}
+            viewerUid={activeUid}
+            viewerRecord={viewerRecord}
+            updatingOwnStatus={updatingOwnStatus}
+            onToggleOwnStatus={handleToggleOwnStatus}
+            onSelectSlot={(day, slot) => setSelectedSlot({ day, slot })}
+          />
 
           {/* RIGHT COLUMN — MEMBERS & GROUPS */}
           <div className="space-y-4">
@@ -555,7 +1003,14 @@ export const WorkspacePage: React.FC = () => {
               {rightTab === 'members' && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between text-xs font-bold text-slate-800">
-                    <span>All Members • {totalMembers}</span>
+                    <span>
+                      {activeView === 'faculty'
+                        ? 'Faculty'
+                        : activeView === 'students'
+                        ? 'Students'
+                        : 'All Members'}{' '}
+                      • {totalMembers}
+                    </span>
                   </div>
                   <div className="relative">
                     <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
@@ -568,23 +1023,55 @@ export const WorkspacePage: React.FC = () => {
                     />
                   </div>
                   <div className="space-y-2.5">
-                    {filteredUsers.slice(0, 3).map((u) => (
-                      <div key={u.id} className="flex items-center justify-between p-2.5 rounded-2xl bg-slate-50/70 border border-slate-100">
-                        <div className="flex items-center gap-3">
-                          <img src={u.avatar} alt={u.name} className="w-10 h-10 rounded-xl object-cover" />
-                          <div>
-                            <h4 className="font-extrabold text-slate-900 text-xs">{u.name}</h4>
-                            <p className="text-[10px] text-slate-500 font-medium">{u.department.split(' ')[0]} – {u.year || 'III Year'}</p>
-                          </div>
-                        </div>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Active
-                        </span>
+                    {combinedAvailabilityLoading ? (
+                      <div className="space-y-2">
+                        <div className="h-14 rounded-2xl bg-slate-100 animate-pulse" />
+                        <div className="h-14 rounded-2xl bg-slate-100 animate-pulse" />
                       </div>
-                    ))}
+                    ) : filteredUsers.length === 0 ? (
+                      <p className="text-xs text-slate-500 text-center py-4">
+                        No members found in this view.
+                      </p>
+                    ) : (
+                      filteredUsers.slice(0, 3).map(u => {
+                        const isFree = u.status === 'free';
+                        return (
+                          <div key={u.id} className="flex items-center justify-between p-2.5 rounded-2xl bg-slate-50/70 border border-slate-100 gap-2">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <UserAvatar
+                                src={u.avatar}
+                                name={u.name}
+                                className="w-10 h-10 shrink-0"
+                                roundedClassName="rounded-xl"
+                              />
+                              <div className="min-w-0">
+                                <h4 className="font-extrabold text-slate-900 text-xs truncate">{u.name}</h4>
+                                <p className="text-[10px] text-slate-500 font-medium truncate">
+                                  {(u.department || 'Campus').split(' ')[0]} – {u.year || u.designation || u.role}
+                                </p>
+                              </div>
+                            </div>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                                isFree
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  isFree ? 'bg-emerald-500' : 'bg-rose-500'
+                                }`}
+                              />
+                              {isFree ? 'Free' : 'Busy'}
+                            </span>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                   <button
-                    onClick={() => navigate(deskId ? `/desks/${deskId}/members` : '/members')}
+                    onClick={() => navigate(effectiveDeskId ? `/desks/${effectiveDeskId}/members` : '/members')}
                     className="w-full py-2 text-center text-xs font-bold text-blue-600 hover:bg-blue-50 rounded-xl transition-colors flex items-center justify-center gap-1 cursor-pointer"
                   >
                     <span>View all members</span>
@@ -623,14 +1110,14 @@ export const WorkspacePage: React.FC = () => {
             <div className="bg-white rounded-[22px] p-5 border border-slate-200/80 shadow-2xs space-y-4">
               <div className="flex items-center justify-between">
                 <h4 className="font-extrabold text-slate-900 text-sm">Groups & Teams</h4>
-                <button onClick={() => navigate(deskId ? `/desks/${deskId}/groups` : '/groups')} className="text-xs font-bold text-blue-600 hover:underline cursor-pointer flex items-center gap-0.5">
+                <button onClick={() => navigate(effectiveDeskId ? `/desks/${effectiveDeskId}/groups` : '/groups')} className="text-xs font-bold text-blue-600 hover:underline cursor-pointer flex items-center gap-0.5">
                   <span>View all</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
               <div className="space-y-2">
                 {groups.slice(0, 4).map(g => (
-                  <div key={g.id} onClick={() => navigate(deskId ? `/desks/${deskId}/groups/${g.id}` : `/groups/${g.id}`)} className="flex items-center justify-between p-2.5 rounded-2xl hover:bg-slate-50 transition-all cursor-pointer group">
+                  <div key={g.id} onClick={() => navigate(effectiveDeskId ? `/desks/${effectiveDeskId}/groups/${g.id}` : `/groups/${g.id}`)} className="flex items-center justify-between p-2.5 rounded-2xl hover:bg-slate-50 transition-all cursor-pointer group">
                     <div className="flex items-center gap-3">
                       <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
                         <Layers className="w-4 h-4" />
@@ -643,115 +1130,85 @@ export const WorkspacePage: React.FC = () => {
               </div>
             </div>
           </div>
-
         </div>
 
         {/* =========================================================================
             4. DEDICATED MOBILE & TABLET RESPONSIVE LAYOUT (Visible on < 1024px)
            ======================================================================== */}
         <div className="block lg:hidden space-y-6 w-full max-w-full">
-          
-          {/* Live Availability Cards for Mobile */}
-          <div className="bg-white rounded-[24px] p-5 shadow-sm border border-slate-200/80 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <Activity className="w-4 h-4 text-emerald-600" />
-                <h3 className="font-black text-slate-900 text-sm">Live Availability</h3>
-              </div>
-              <span className="text-[11px] font-bold text-blue-600">{totalMembers} Members</span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="bg-[#EBF7EE] p-3.5 rounded-2xl border border-emerald-200">
-                <span className="text-[10px] font-extrabold text-emerald-800 uppercase">Free Now</span>
-                <h3 className="text-2xl font-black text-[#16803D] mt-0.5">{Math.floor(totalMembers * 0.78)}</h3>
-              </div>
-              <div className="bg-[#FDF2F2] p-3.5 rounded-2xl border border-rose-200">
-                <span className="text-[10px] font-extrabold text-rose-800 uppercase">Busy Now</span>
-                <h3 className="text-2xl font-black text-[#D92D35] mt-0.5">{Math.ceil(totalMembers * 0.22)}</h3>
-              </div>
-            </div>
-
-            <div className="bg-[#FEF9EC] p-3.5 rounded-2xl border border-amber-200">
-              <span className="text-[10px] font-extrabold text-amber-800 uppercase">Current Period</span>
-              <h4 className="text-xs font-black text-amber-900 mt-0.5">P3 • 11:30 AM – 12:15 PM (Active)</h4>
-            </div>
+          {/* Mobile Role Filter Bar */}
+          <div className="flex bg-white p-1 rounded-2xl border border-slate-200/80 text-xs font-bold shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setActiveView('all')}
+              className={`flex-1 py-2 rounded-xl transition-colors cursor-pointer ${
+                activeView === 'all' ? 'bg-[#EBF2FF] text-[#2166E8]' : 'text-slate-600'
+              }`}
+            >
+              All ({allDeskMembersCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView('faculty')}
+              className={`flex-1 py-2 rounded-xl transition-colors cursor-pointer ${
+                activeView === 'faculty' ? 'bg-[#EBF2FF] text-[#2166E8]' : 'text-slate-600'
+              }`}
+            >
+              Faculty ({facultyCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView('students')}
+              className={`flex-1 py-2 rounded-xl transition-colors cursor-pointer ${
+                activeView === 'students' ? 'bg-[#EBF2FF] text-[#2166E8]' : 'text-slate-600'
+              }`}
+            >
+              Students ({studentCount})
+            </button>
           </div>
 
-          {/* Mobile Timetable Experience with Day Selector & Period Cards */}
-          <div className="bg-white rounded-[24px] p-5 shadow-sm border border-slate-200/80 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-black text-slate-900 text-sm">Timetable & Slot Availability</h3>
-              <span className="text-[11px] font-bold text-slate-500">Tap a period to inspect</span>
-            </div>
-
-            {/* Horizontal Day Selector */}
-            <div className="flex overflow-x-auto gap-2 pb-2 scrollbar-none">
-              {daysConfig.map(day => (
-                <button
-                  key={day}
-                  onClick={() => setMobileSelectedDay(day)}
-                  className={`px-4 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap transition-all cursor-pointer ${
-                    mobileSelectedDay === day ? 'bg-blue-600 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {day}
-                </button>
-              ))}
-            </div>
-
-            {/* Vertical Period Cards for Selected Day */}
-            <div className="space-y-3 pt-2">
-              <div className="text-xs font-extrabold text-blue-900 uppercase tracking-wider px-1">
-                {mobileSelectedDay} Schedule
-              </div>
-
-              {periodsConfig.map(row => {
-                const freeCount = Math.max(5, row.baseFree - 2);
-                const busyCount = totalMembers - freeCount;
-
-                return (
-                  <div
-                    key={row.period}
-                    onClick={() => setSelectedSlot({ day: mobileSelectedDay, period: row.period, time: row.time })}
-                    className="p-4 rounded-2xl bg-slate-50 hover:bg-blue-50/60 border border-slate-200/80 transition-all cursor-pointer flex items-center justify-between gap-3 shadow-2xs"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2.5 py-0.5 rounded-lg bg-blue-600 text-white font-extrabold text-[10px]">
-                          {row.period}
-                        </span>
-                        <span className="text-xs font-bold text-slate-700">{row.time}</span>
-                      </div>
-                      <div className="flex items-center gap-3 text-xs pt-1">
-                        <span className="text-[#16803D] font-extrabold flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#16803D]"></span> Free {freeCount}
-                        </span>
-                        <span className="text-[#D92D35] font-extrabold flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#D92D35]"></span> Busy {busyCount}
-                        </span>
-                      </div>
-                    </div>
-
-                    <button className="px-3 py-2 rounded-xl bg-white text-blue-600 font-extrabold text-xs shadow-xs border border-slate-200 shrink-0">
-                      Inspect →
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          {/* Mobile Live Availability + Horizontal 4-Slot Timetable Grid */}
+          <LiveAvailabilityCard
+            variant="mobile"
+            activeView={activeView}
+            viewRecords={viewRecords}
+            loading={combinedAvailabilityLoading}
+            error={combinedAvailabilityError}
+            onRetry={() => setRetryNonce(n => n + 1)}
+            currentPeriodInfo={currentPeriodInfo}
+            nowMs={now.getTime()}
+            viewerUid={activeUid}
+            viewerRecord={viewerRecord}
+            updatingOwnStatus={updatingOwnStatus}
+            onToggleOwnStatus={handleToggleOwnStatus}
+            onSelectSlot={(day, slot) => setSelectedSlot({ day, slot })}
+          />
 
           {/* Mobile Members Directory Section */}
           <div className="bg-white rounded-[24px] p-5 shadow-sm border border-slate-200/80 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-black text-slate-900 text-sm">Workspace Members</h3>
               <button
-                onClick={() => navigate(deskId ? `/desks/${deskId}/members` : '/members')}
-                className="text-xs font-extrabold text-blue-600 hover:underline"
+                onClick={() => navigate(effectiveDeskId ? `/desks/${effectiveDeskId}/members` : '/members')}
+                className="text-xs font-extrabold text-blue-600 hover:underline cursor-pointer"
               >
                 View All →
               </button>
+            </div>
+
+            <div className="flex gap-1 bg-slate-100 p-1 rounded-xl text-[11px] font-bold">
+              {(['all', 'faculty', 'student'] as const).map(r => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setMobileMemberRole(r)}
+                  className={`flex-1 py-1.5 rounded-lg capitalize cursor-pointer ${
+                    mobileMemberRole === r ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  {r === 'all' ? 'All' : r}
+                </button>
+              ))}
             </div>
 
             <div className="relative">
@@ -766,20 +1223,40 @@ export const WorkspacePage: React.FC = () => {
             </div>
 
             <div className="space-y-2.5">
-              {mobileFilteredUsers.slice(0, 4).map(u => (
-                <div key={u.id} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50/80 border border-slate-100">
-                  <div className="flex items-center gap-3">
-                    <img src={u.avatar} alt={u.name} className="w-10 h-10 rounded-xl object-cover shadow-xs" />
-                    <div>
-                      <h4 className="font-extrabold text-slate-900 text-xs">{u.name}</h4>
-                      <p className="text-[10px] text-slate-500 font-medium">{u.department.split(' ')[0]} • {u.year || u.role}</p>
+              {combinedAvailabilityLoading ? (
+                <div className="h-16 rounded-2xl bg-slate-100 animate-pulse" />
+              ) : mobileFilteredUsers.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-4">No matching members.</p>
+              ) : (
+                mobileFilteredUsers.slice(0, 4).map(u => {
+                  const isFree = u.status === 'free';
+                  return (
+                    <div key={u.id} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50/80 border border-slate-100 gap-2">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <UserAvatar
+                          src={u.avatar}
+                          name={u.name}
+                          className="w-10 h-10 shrink-0"
+                          roundedClassName="rounded-xl"
+                        />
+                        <div className="min-w-0">
+                          <h4 className="font-extrabold text-slate-900 text-xs truncate">{u.name}</h4>
+                          <p className="text-[10px] text-slate-500 font-medium truncate">
+                            {(u.department || 'Campus').split(' ')[0]} • {u.year || u.designation || u.role}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
+                          isFree ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                        }`}
+                      >
+                        {isFree ? 'Free' : 'Busy'}
+                      </span>
                     </div>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
-                    Active
-                  </span>
-                </div>
-              ))}
+                  );
+                })
+              )}
             </div>
           </div>
 
@@ -788,8 +1265,8 @@ export const WorkspacePage: React.FC = () => {
             <div className="flex items-center justify-between">
               <h3 className="font-black text-slate-900 text-sm">Groups & Teams</h3>
               <button
-                onClick={() => navigate(deskId ? `/desks/${deskId}/groups` : '/groups')}
-                className="text-xs font-extrabold text-blue-600 hover:underline"
+                onClick={() => navigate(effectiveDeskId ? `/desks/${effectiveDeskId}/groups` : '/groups')}
+                className="text-xs font-extrabold text-blue-600 hover:underline cursor-pointer"
               >
                 View All →
               </button>
@@ -799,7 +1276,7 @@ export const WorkspacePage: React.FC = () => {
               {groups.map(g => (
                 <div
                   key={g.id}
-                  onClick={() => navigate(deskId ? `/desks/${deskId}/groups/${g.id}` : `/groups/${g.id}`)}
+                  onClick={() => navigate(effectiveDeskId ? `/desks/${effectiveDeskId}/groups/${g.id}` : `/groups/${g.id}`)}
                   className="p-3.5 rounded-2xl bg-slate-50 hover:bg-blue-50/50 border border-slate-100 transition-all cursor-pointer flex items-center justify-between"
                 >
                   <div className="flex items-center gap-3">
@@ -816,9 +1293,7 @@ export const WorkspacePage: React.FC = () => {
               ))}
             </div>
           </div>
-
         </div>
-
       </div>
 
       {/* =========================================
@@ -827,18 +1302,17 @@ export const WorkspacePage: React.FC = () => {
       {selectedSlot && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-xs animate-in fade-in">
           <div className="w-full max-w-lg bg-white h-full shadow-2xl flex flex-col justify-between border-l border-slate-200 animate-in slide-in-from-right duration-300">
-            
             {/* Drawer Header */}
             <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-blue-50 to-indigo-50">
               <div className="space-y-1">
                 <span className="inline-block px-3 py-1 rounded-full bg-blue-600 text-white font-extrabold text-[10px] uppercase tracking-wider">
-                  {selectedSlot.day} • {selectedSlot.period}
+                  {selectedSlot.day} • {selectedSlot.slot.id}
                 </span>
                 <h3 className="text-xl font-black text-[#101B43] tracking-tight">
                   Availability Inspector
                 </h3>
                 <p className="text-xs text-slate-500 font-semibold flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-blue-600" /> {selectedSlot.time}
+                  <Clock className="w-3.5 h-3.5 text-blue-600" /> {selectedSlot.slot.timeRange}
                 </p>
               </div>
 
@@ -855,11 +1329,11 @@ export const WorkspacePage: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div className="bg-[#EBF7EE] p-4 rounded-2xl border border-emerald-200">
                   <span className="text-[11px] font-extrabold text-emerald-800 uppercase">Free Members</span>
-                  <h3 className="text-2xl font-black text-[#16803D] mt-1">{slotFreeCount}</h3>
+                  <h3 className="text-2xl font-black text-[#16803D] mt-1 tabular-nums">{slotFreeCount}</h3>
                 </div>
                 <div className="bg-[#FDF2F2] p-4 rounded-2xl border border-rose-200">
                   <span className="text-[11px] font-extrabold text-rose-800 uppercase">Busy Members</span>
-                  <h3 className="text-2xl font-black text-[#D92D35] mt-1">{slotBusyCount}</h3>
+                  <h3 className="text-2xl font-black text-[#D92D35] mt-1 tabular-nums">{slotBusyCount}</h3>
                 </div>
               </div>
 
@@ -900,7 +1374,7 @@ export const WorkspacePage: React.FC = () => {
 
                   <select
                     value={drawerStatusFilter}
-                    onChange={e => setDrawerStatusFilter(e.target.value as any)}
+                    onChange={e => setDrawerStatusFilter(e.target.value as 'all' | 'free' | 'busy')}
                     className="bg-white border border-slate-200 rounded-xl py-2 px-3 text-xs font-bold text-slate-700 focus:outline-none cursor-pointer"
                   >
                     <option value="all">All Status</option>
@@ -920,27 +1394,35 @@ export const WorkspacePage: React.FC = () => {
 
               {filteredDrawerMembers.length > 0 ? (
                 filteredDrawerMembers.map(m => (
-                  <div key={m.id} className="flex items-center justify-between p-3 rounded-2xl bg-white border border-slate-100 shadow-2xs hover:border-blue-200 transition-all">
-                    <div className="flex items-center gap-3">
-                      <img
+                  <div key={m.uid} className="flex items-center justify-between p-3 rounded-2xl bg-white border border-slate-100 shadow-2xs hover:border-blue-200 transition-all gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <UserAvatar
                         src={m.avatar}
-                        alt={m.name}
-                        className="w-11 h-11 rounded-xl object-cover shadow-xs"
+                        name={m.name}
+                        className="w-11 h-11 shrink-0"
+                        roundedClassName="rounded-xl"
                       />
-                      <div>
-                        <h4 className="font-black text-slate-900 text-xs">{m.name}</h4>
-                        <p className="text-[10px] text-slate-500 font-semibold">{m.department} • {m.year || m.designation || m.role}</p>
+                      <div className="min-w-0">
+                        <h4 className="font-black text-slate-900 text-xs truncate">{m.name}</h4>
+                        <p className="text-[10px] text-slate-500 font-semibold truncate">
+                          {m.department || 'Campus'} • {m.year || m.designation || m.role}
+                        </p>
+                        <p className="text-[10px] text-slate-500 truncate mt-0.5">{m.reason}</p>
                       </div>
                     </div>
 
-                    <div>
+                    <div className="shrink-0">
                       {m.slotStatus === 'free' ? (
                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-extrabold border border-emerald-200">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500"></span> Free
+                          <span className="w-2 h-2 rounded-full bg-emerald-500" /> Free
+                        </span>
+                      ) : m.slotStatus === 'busy' ? (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 text-rose-700 text-[11px] font-extrabold border border-rose-200">
+                          <span className="w-2 h-2 rounded-full bg-rose-500" /> Busy
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 text-rose-700 text-[11px] font-extrabold border border-rose-200">
-                          <span className="w-2 h-2 rounded-full bg-rose-500"></span> Busy
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-extrabold border border-slate-200">
+                          Unavailable
                         </span>
                       )}
                     </div>
@@ -963,7 +1445,6 @@ export const WorkspacePage: React.FC = () => {
                 Close Inspector
               </button>
             </div>
-
           </div>
         </div>
       )}

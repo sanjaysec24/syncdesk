@@ -5,8 +5,10 @@ import { facultyOnboardingService } from '../services';
 import { auth } from '../lib/firebase';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
+import { Header } from '../components/common/Header';
+import { BottomNav } from '../components/common/BottomNav';
+import { BackButton } from '../components/common/BackButton';
 import { User, Mail, Building2, Calendar, Phone, ArrowRight, ShieldCheck } from 'lucide-react';
-import { GlobalBackButton } from '../components/common/GlobalBackButton';
 
 export const ProfileSetupPage: React.FC = () => {
   const { currentUser, updateUserProfile } = useApp();
@@ -124,19 +126,38 @@ export const ProfileSetupPage: React.FC = () => {
     }, 700);
   };
 
+  const isEditingProfile =
+    (role === 'faculty' && currentUser.onboardingCompleted) ||
+    (role === 'student' && currentUser.profileCompleted);
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#F3EEFF] via-[#FFFFFF] to-[#EEF2FF] flex flex-col justify-between p-4 sm:p-6 lg:p-8 relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif]">
+    <div
+      className={`min-h-screen bg-[#F6F7FB] flex flex-col justify-between relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif] ${
+        isEditingProfile ? 'pb-20 md:pb-0' : ''
+      }`}
+    >
       {/* Background Waves */}
       <BackgroundWaves />
 
-      {/* Top Header with Institutional Logos */}
-      <header className="max-w-[1120px] w-full mx-auto bg-white/95 backdrop-blur-md rounded-2xl shadow-sm border border-slate-200/80 px-6 py-3.5 flex items-center justify-between">
-        <InstitutionalLogos compact />
-      </header>
+      {isEditingProfile ? (
+        <Header />
+      ) : (
+        <header className="max-w-[1120px] w-full mx-auto mt-4 sm:mt-6 bg-white/95 backdrop-blur-md rounded-2xl shadow-sm border border-slate-200/80 px-6 py-3.5 flex items-center justify-between">
+          <InstitutionalLogos compact />
+        </header>
+      )}
 
       {/* Main Centered Profile Setup Card */}
-      <main className="max-w-[900px] w-full mx-auto my-auto py-8 space-y-4">
-        <GlobalBackButton fallbackPath={role === 'faculty' && currentUser.onboardingCompleted ? '/faculty' : '/verify-email'} />
+      <main className="max-w-[900px] w-full mx-auto my-auto px-4 sm:px-6 py-8 space-y-4 relative z-10">
+        <BackButton
+          fallbackPath={
+            role === 'faculty' && currentUser.onboardingCompleted
+              ? '/faculty'
+              : role === 'student' && currentUser.profileCompleted
+              ? '/student/dashboard'
+              : '/verify-email'
+          }
+        />
         <div className="bg-white rounded-[24px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 space-y-8">
           
           {/* Header Section */}
@@ -342,6 +363,8 @@ export const ProfileSetupPage: React.FC = () => {
       <footer className="max-w-[1120px] w-full mx-auto text-center text-xs text-slate-500 py-4 mt-auto">
         Saveetha Engineering College • AICTE Idea Lab • Sync Desk Platform
       </footer>
+
+      {isEditingProfile && <BottomNav />}
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { auth } from '../lib/firebase';
 import {
@@ -8,26 +8,21 @@ import {
   membershipService
 } from '../services';
 import { FacultyTimetableRecord, GroupTeam } from '../types';
-import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
+import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import {
   AlertTriangle,
   ArrowRight,
-  Bell,
   Building2,
   Calendar,
   CheckCircle2,
-  ChevronDown,
   Clock,
   Compass,
   Layers,
   Lock,
-  LogOut,
   RefreshCw,
   Search,
-  Settings as SettingsIcon,
-  UserCheck,
   Users,
   XCircle
 } from 'lucide-react';
@@ -35,16 +30,14 @@ import {
 type PolicyFilter = 'all' | 'open' | 'approval' | 'restricted';
 
 export const FacultyDashboardPage: React.FC = () => {
-  const { currentUser, notifications, markNotificationAsRead, updateUserProfile, logout } = useApp();
+  const { currentUser, updateUserProfile } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const facultyUid = auth.currentUser?.uid || currentUser.id;
+  const myDesksSectionRef = useRef<HTMLElement | null>(null);
   const otherDesksSectionRef = useRef<HTMLElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-
-  // Header menus
-  const [showNotifications, setShowNotifications] = useState(false);
-  const [showProfileMenu, setShowProfileMenu] = useState(false);
 
   // Real-time Firestore state (zero mock data)
   const [officialDesks, setOfficialDesks] = useState<GroupTeam[]>([]);
@@ -233,8 +226,6 @@ export const FacultyDashboardPage: React.FC = () => {
     return 0;
   }, [timetableRecord, currentUser.facultyTimetableClasses]);
 
-  const unreadCount = notifications.filter(n => !n.read).length;
-
   const getDeskMemberCount = (desk: GroupTeam): number => {
     if (typeof memberCountsByDeskId[desk.id] === 'number') {
       return memberCountsByDeskId[desk.id];
@@ -244,6 +235,18 @@ export const FacultyDashboardPage: React.FC = () => {
     }
     return Array.isArray(desk.members) ? desk.members.length : 0;
   };
+
+  const scrollToMyDesks = useCallback(() => {
+    myDesksSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
+  useEffect(() => {
+    if (location.hash === '#my-desks') {
+      window.setTimeout(() => {
+        myDesksSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+    }
+  }, [location.hash]);
 
   const scrollToOtherDesks = () => {
     otherDesksSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -312,12 +315,6 @@ export const FacultyDashboardPage: React.FC = () => {
     }
   };
 
-  const handleSignOut = async () => {
-    setShowProfileMenu(false);
-    await logout();
-    navigate('/login/faculty', { replace: true });
-  };
-
   const getPolicyDisplay = (policy?: GroupTeam['joiningPolicy']) => {
     if (policy === 'approval') {
       return {
@@ -341,207 +338,7 @@ export const FacultyDashboardPage: React.FC = () => {
     <div className="min-h-screen bg-[#F6F7FB] flex flex-col justify-between pb-24 md:pb-12 relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif] text-slate-900">
       <BackgroundWaves />
 
-      {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-[74px] flex items-center justify-between gap-8">
-          <button
-            type="button"
-            onClick={() => navigate('/faculty')}
-            className="flex items-center cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded-xl"
-            aria-label="Faculty Command Center Home"
-          >
-            <InstitutionalLogos compact />
-          </button>
-
-          <nav className="hidden md:flex items-center gap-6 text-sm font-semibold text-slate-600">
-            <button
-              type="button"
-              onClick={() => navigate('/faculty')}
-              className="text-[#2563EB] font-bold whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Command Center
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/faculty/timetable')}
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Timetable
-            </button>
-            <button
-              type="button"
-              onClick={scrollToOtherDesks}
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Discover Desks
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/settings')}
-              className="hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Settings
-            </button>
-          </nav>
-
-          <div className="flex items-center gap-3 shrink-0">
-            {/* Notifications Menu */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowNotifications(prev => !prev);
-                  setShowProfileMenu(false);
-                }}
-                aria-label="Notifications"
-                className="relative p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 transition-colors border border-slate-200/70 cursor-pointer"
-              >
-                <Bell className="w-5 h-5" />
-                {unreadCount > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-[#2563EB] text-white text-[10px] font-bold tabular-nums flex items-center justify-center">
-                    {unreadCount}
-                  </span>
-                )}
-              </button>
-
-              {showNotifications && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 p-4 z-50">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                    <h4 className="font-bold text-slate-900 text-sm">Notifications</h4>
-                    <span className="text-xs font-semibold text-[#2563EB] tabular-nums">
-                      {unreadCount} Unread
-                    </span>
-                  </div>
-                  <div className="mt-3 space-y-2 max-h-72 overflow-y-auto">
-                    {notifications.length === 0 ? (
-                      <p className="text-xs text-slate-500 py-4 text-center">No notifications right now.</p>
-                    ) : (
-                      notifications.map(n => (
-                        <button
-                          key={n.id}
-                          type="button"
-                          onClick={() => {
-                            markNotificationAsRead(n.id);
-                            setShowNotifications(false);
-                            if (n.linkTo) navigate(n.linkTo);
-                          }}
-                          className={`w-full text-left p-3 rounded-xl border transition-colors cursor-pointer ${
-                            n.read
-                              ? 'bg-white border-slate-100 text-slate-600'
-                              : 'bg-blue-50/50 border-blue-200 text-slate-900'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-xs text-slate-900 truncate">{n.title}</span>
-                            <span className="text-[11px] text-slate-400 shrink-0">{n.timestamp}</span>
-                          </div>
-                          <p className="text-xs text-slate-600 mt-1 line-clamp-2">{n.message}</p>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowNotifications(false);
-                      navigate('/notifications');
-                    }}
-                    className="w-full mt-3 py-2 text-center text-xs font-bold text-[#2563EB] bg-blue-50 hover:bg-blue-100 rounded-xl transition-colors cursor-pointer"
-                  >
-                    View All Notifications
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Faculty Profile Dropdown */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowProfileMenu(prev => !prev);
-                  setShowNotifications(false);
-                }}
-                className="flex items-center gap-2.5 py-1.5 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200/70 transition-colors cursor-pointer"
-              >
-                <img
-                  src={currentUser.avatar}
-                  alt={currentUser.name}
-                  referrerPolicy="no-referrer"
-                  className="w-9 h-9 rounded-lg object-cover border border-white"
-                />
-                <div className="text-left hidden sm:block max-w-[150px]">
-                  <div className="text-xs font-bold text-slate-900 truncate">{currentUser.name}</div>
-                  <div className="text-[11px] font-medium text-slate-500 truncate">
-                    {currentUser.designation || 'Faculty'}
-                  </div>
-                </div>
-                <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
-              </button>
-
-              {showProfileMenu && (
-                <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-200 p-3 z-50">
-                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/70 mb-2 space-y-1">
-                    <div className="font-bold text-slate-900 text-sm truncate">{currentUser.name}</div>
-                    <div className="text-xs text-slate-500 truncate">{currentUser.email}</div>
-                    <div className="text-xs text-slate-600 font-medium pt-0.5">
-                      {currentUser.employeeId ? `${currentUser.employeeId} · ` : ''}
-                      {currentUser.department || 'Faculty'}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowProfileMenu(false);
-                        navigate('/profile/complete');
-                      }}
-                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors flex items-center gap-2.5 cursor-pointer"
-                    >
-                      <UserCheck className="w-4 h-4 text-[#2563EB]" />
-                      <span>Edit Faculty Profile</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowProfileMenu(false);
-                        navigate('/faculty/timetable');
-                      }}
-                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors flex items-center gap-2.5 cursor-pointer"
-                    >
-                      <Calendar className="w-4 h-4 text-[#2563EB]" />
-                      <span>Teaching Schedule</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowProfileMenu(false);
-                        navigate('/settings');
-                      }}
-                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors flex items-center gap-2.5 cursor-pointer"
-                    >
-                      <SettingsIcon className="w-4 h-4 text-slate-500" />
-                      <span>Account Settings</span>
-                    </button>
-                  </div>
-
-                  <div className="border-t border-slate-100 mt-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={handleSignOut}
-                      className="w-full text-left px-3 py-2.5 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 transition-colors flex items-center gap-2.5 cursor-pointer"
-                    >
-                      <LogOut className="w-4 h-4 text-rose-500" />
-                      <span>Sign Out</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </header>
+      <Header onMyDesksClick={scrollToMyDesks} />
 
       {/* Main Content */}
       <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 space-y-8 relative z-10">
@@ -666,7 +463,7 @@ export const FacultyDashboardPage: React.FC = () => {
         )}
 
         {/* SECTION 1 — MY DESKS */}
-        <section aria-labelledby="my-desks-heading" className="space-y-4">
+        <section id="my-desks-section" ref={myDesksSectionRef} aria-labelledby="my-desks-heading" className="space-y-4 scroll-mt-24">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
             <div>
               <h2 id="my-desks-heading" className="text-xl sm:text-2xl font-extrabold text-[#14264B] tracking-tight">

@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { DayTimetable, DayOfWeek } from '../../types';
-import { STANDARD_PERIODS } from '../../mock/mockData';
+import { DayTimetable, DayOfWeek, STANDARD_PERIODS } from '../../types';
 import { Clock, MapPin, User as UserIcon, BookOpen, CheckCircle2, Coffee, Sparkles } from 'lucide-react';
 
 interface TimetableGridProps {

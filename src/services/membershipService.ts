@@ -133,6 +133,40 @@ export const membershipService = {
     );
   },
 
+  subscribeToDeskMembers(
+    deskId: string,
+    onData: (members: Array<{ uid: string; role: Role }>) => void,
+    onError?: (error: Error) => void
+  ): () => void {
+    if (!deskId) {
+      onData([]);
+      return () => {};
+    }
+
+    const q = query(collection(db, 'deskMembers'), where('deskId', '==', deskId));
+    return onSnapshot(
+      q,
+      snapshot => {
+        const seen = new Map<string, Role>();
+        snapshot.docs.forEach(d => {
+          const data = d.data();
+          if (!isActiveMembershipStatus(data.status)) return;
+          const uid = String(data.uid || '').trim();
+          if (!uid) return;
+          const role: Role =
+            data.role === 'faculty' || data.role === 'admin' ? data.role : 'student';
+          seen.set(uid, role);
+        });
+
+        onData(Array.from(seen.entries()).map(([uid, role]) => ({ uid, role })));
+      },
+      err => {
+        console.warn('Firestore subscribeToDeskMembers error:', err);
+        onError?.(err);
+      }
+    );
+  },
+
   subscribeToUserRequestState(
     uid: string,
     onData: (state: UserRequestSnapshot) => void,

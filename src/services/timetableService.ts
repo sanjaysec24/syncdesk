@@ -1,13 +1,14 @@
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { DayTimetable } from '../types';
-import { MOCK_TIMETABLE } from '../mock/mockData';
 
 export const timetableService = {
   async getTimetable(uid: string): Promise<DayTimetable | null> {
     try {
       const snap = await getDoc(doc(db, 'timetables', uid));
-      return snap.exists() ? (snap.data().schedule as DayTimetable) : MOCK_TIMETABLE;
+      if (!snap.exists()) return null;
+      const data = snap.data();
+      return (data?.schedule as DayTimetable) || null;
     } catch (err: any) {
       console.warn('[Firestore Diagnostic] getTimetable failed:', {
         path: `timetables/${uid}`,
@@ -15,7 +16,7 @@ export const timetableService = {
         code: err?.code,
         message: err?.message
       });
-      return MOCK_TIMETABLE;
+      return null;
     }
   },
 
@@ -34,6 +35,7 @@ export const timetableService = {
         code: err?.code,
         message: err?.message
       });
+      throw err;
     }
   },
 
@@ -50,6 +52,7 @@ export const timetableService = {
         code: err?.code,
         message: err?.message
       });
+      throw err;
     }
   }
 };

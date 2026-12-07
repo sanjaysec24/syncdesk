@@ -1,7 +1,16 @@
-import { doc, getDoc, setDoc, updateDoc, collection, getDocs, query, where } from 'firebase/firestore';
+import {
+  doc,
+  getDoc,
+  setDoc,
+  onSnapshot,
+  collection,
+  getDocs,
+  query,
+  where,
+  Unsubscribe
+} from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { User } from '../types';
-import { MOCK_USERS } from '../mock/mockData';
 
 const stripUndefined = <T extends Record<string, any>>(obj: T): Partial<T> => {
   const cleaned: Record<string, any> = {};
@@ -9,6 +18,33 @@ const stripUndefined = <T extends Record<string, any>>(obj: T): Partial<T> => {
     if (v !== undefined) cleaned[k] = v;
   });
   return cleaned as Partial<T>;
+};
+
+// Identity, role, and system fields that users may never overwrite via profile editing
+const IMMUTABLE_PROFILE_KEYS = new Set([
+  'id',
+  'role',
+  'adminTier',
+  'regNumber',
+  'employeeId',
+  'email',
+  'emailVerified',
+  'isDeleted',
+  'deletedAt',
+  'deletedBy',
+  'rejectedDeskRequestIds',
+  'pendingMembershipRequests'
+]);
+
+export const isValidExternalProfileUrl = (value: string): boolean => {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
 };
 
 export const userService = {
@@ -20,13 +56,38 @@ export const userService = {
     return null;
   },
 
+  subscribeToUserProfile(
+    uid: string,
+    onProfile: (user: User | null) => void,
+    onError?: (err: Error) => void
+  ): Unsubscribe {
+    return onSnapshot(
+      doc(db, 'users', uid),
+      snap => {
+        if (snap.exists()) {
+          onProfile(snap.data() as User);
+        } else {
+          onProfile(null);
+        }
+      },
+      err => {
+        console.warn('[Firestore Diagnostic] subscribeToUserProfile error:', {
+          path: `users/${uid}`,
+          code: err?.code,
+          message: err?.message
+        });
+        onError?.(err);
+      }
+    );
+  },
+
   async getUserProfile(uid: string): Promise<User | null> {
     try {
       const snap = await getDoc(doc(db, 'users', uid));
       if (snap.exists()) {
         return snap.data() as User;
       }
-      return MOCK_USERS.find(u => u.id === uid) || MOCK_USERS[3];
+      return null;
     } catch (err: any) {
       console.warn('[Firestore Diagnostic] getUserProfile failed:', {
         path: `users/${uid}`,
@@ -34,8 +95,31 @@ export const userService = {
         code: err?.code,
         message: err?.message
       });
-      return MOCK_USERS.find(u => u.id === uid) || MOCK_USERS[3];
+      return null;
     }
+  },
+
+  async updateOwnProfile(uid: string, fields: Partial<User>): Promise<Partial<User>> {
+    const activeUid = auth.currentUser?.uid;
+    if (!activeUid || activeUid !== uid) {
+      throw new Error('Authentication mismatch: You can only update your own profile.');
+    }
+
+    const sanitized: Record<string, any> = {};
+    Object.entries(fields).forEach(([key, value]) => {
+      if (IMMUTABLE_PROFILE_KEYS.has(key)) return;
+      if (value !== undefined) {
+        sanitized[key] = value;
+      }
+    });
+
+    const payload = stripUndefined({
+      ...sanitized,
+      updatedAt: new Date().toISOString()
+    });
+
+    await setDoc(doc(db, 'users', uid), payload, { merge: true });
+    return payload as Partial<User>;
   },
 
   async updateUserProfile(
@@ -67,8 +151,7 @@ export const userService = {
   async getAllUsers(): Promise<User[]> {
     try {
       const snap = await getDocs(collection(db, 'users'));
-      const users = snap.docs.map(d => d.data() as User);
-      return users.length > 0 ? users : MOCK_USERS;
+      return snap.docs.map(d => ({ ...d.data(), id: d.id } as User));
     } catch (err: any) {
       console.warn('[Firestore Diagnostic] getAllUsers failed:', {
         path: 'users',
@@ -76,7 +159,7 @@ export const userService = {
         code: err?.code,
         message: err?.message
       });
-      return MOCK_USERS;
+      return [];
     }
   },
 
@@ -84,8 +167,7 @@ export const userService = {
     try {
       const q = query(collection(db, 'users'), where('role', '==', role));
       const snap = await getDocs(q);
-      const users = snap.docs.map(d => d.data() as User);
-      return users.length > 0 ? users : MOCK_USERS.filter(u => u.role === role);
+      return snap.docs.map(d => ({ ...d.data(), id: d.id } as User));
     } catch (err: any) {
       console.warn('[Firestore Diagnostic] getUsersByRole failed:', {
         path: 'users',
@@ -93,7 +175,7 @@ export const userService = {
         code: err?.code,
         message: err?.message
       });
-      return MOCK_USERS.filter(u => u.role === role);
+      return [];
     }
   }
 };

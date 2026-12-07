@@ -2,6 +2,7 @@ import React from 'react';
 import { useApp } from '../context/AppContext';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
+import { BackButton } from '../components/common/BackButton';
 import { Activity, Clock, ShieldCheck, Sparkles } from 'lucide-react';
 
 export const ActivityLogsPage: React.FC = () => {
@@ -11,7 +12,8 @@ export const ActivityLogsPage: React.FC = () => {
     <div className="min-h-screen bg-[#f8f7fc] pb-20 md:pb-12">
       <Header />
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5">
+        <BackButton />
         <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-100 flex items-center justify-between">
           <div className="space-y-1">
             <div className="flex items-center gap-2">

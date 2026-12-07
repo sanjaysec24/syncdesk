@@ -6,12 +6,12 @@
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
+import { NavigationHistoryProvider } from './context/NavigationHistoryContext';
 import { FacultyOnboardingStep, Role } from './types';
 import { auth } from './lib/firebase';
 import { resolveFacultyOnboardingStep, getRouteForFacultyStep } from './services';
 import { InstitutionalLogos } from './components/branding/InstitutionalLogos';
-import { BackgroundWaves } from './components/welcome/BackgroundWaves';
-import { Shield, LogOut, AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
 
 import { WelcomePage } from './pages/WelcomePage';
 import { LoginPage } from './pages/LoginPage';
@@ -23,11 +23,20 @@ import { StudentRegisterPage } from './pages/StudentRegisterPage';
 import { FacultyRegisterPage } from './pages/FacultyRegisterPage';
 import { EmailVerificationPage } from './pages/EmailVerificationPage';
 import { ProfileSetupPage } from './pages/ProfileSetupPage';
-import { JoinDeskPage } from './pages/JoinDeskPage';
+import { ProfilePage } from './pages/ProfilePage';
 import { SubmitTimetablePage } from './pages/SubmitTimetablePage';
 import { FacultyTimetablePage } from './pages/FacultyTimetablePage';
 import { FacultyAvailableDesksPage } from './pages/FacultyAvailableDesksPage';
 import { FacultyDashboardPage } from './pages/FacultyDashboardPage';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { AdminDesksPage } from './pages/AdminDesksPage';
+import { AdminUsersPage } from './pages/AdminUsersPage';
+import { AdminMembershipsPage } from './pages/AdminMembershipsPage';
+import { AdminAnalyticsPage } from './pages/AdminAnalyticsPage';
+import { AdminAnnouncementsPage } from './pages/AdminAnnouncementsPage';
+import { AdminActivityLogsPage } from './pages/AdminActivityLogsPage';
+import { AdminAccountsPage } from './pages/AdminAccountsPage';
+import { AdminGroupsPage } from './pages/AdminGroupsPage';
 import { WorkspacePage } from './pages/WorkspacePage';
 import { StudentDashboardPage } from './pages/StudentDashboardPage';
 import { MembersPage } from './pages/MembersPage';
@@ -38,7 +47,6 @@ import { TimetableManagementPage } from './pages/TimetableManagementPage';
 import { ChatPage } from './pages/ChatPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { ActivityLogsPage } from './pages/ActivityLogsPage';
-import { SettingsPage } from './pages/SettingsPage';
 
 const AuthLoadingFallback: React.FC = () => (
   <div className="min-h-screen flex items-center justify-center bg-[#F6F5FB]">
@@ -52,7 +60,13 @@ const AuthProfileErrorFallback: React.FC = () => {
 
   const handleSignOut = async () => {
     await logout();
-    navigate('/login/faculty', { replace: true });
+    const pathname = window.location.pathname;
+    const target = pathname.startsWith('/admin')
+      ? '/login/admin'
+      : pathname.startsWith('/faculty')
+      ? '/login/faculty'
+      : '/';
+    navigate(target, { replace: true });
   };
 
   return (
@@ -88,24 +102,35 @@ const AuthProfileErrorFallback: React.FC = () => {
 };
 
 const RequireAdmin: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { currentUser, isAuthenticated, loadingAuth, authProfileError } = useApp();
+  const { currentUser, isAuthenticated, loadingAuth, authProfileError, verifiedAdminTier } = useApp();
 
   if (loadingAuth) return <AuthLoadingFallback />;
-  if (!isAuthenticated) return <Navigate to="/login/admin" replace />;
+  if (!isAuthenticated || !auth.currentUser) return <Navigate to="/login/admin" replace />;
   if (authProfileError) return <AuthProfileErrorFallback />;
-  if (currentUser.role !== 'admin') {
+  if (currentUser.role !== 'admin' || !verifiedAdminTier) {
     return <Navigate to={currentUser.role === 'faculty' ? '/faculty' : '/student/dashboard'} replace />;
   }
   return <>{children}</>;
+};
+
+const RequireSuperAdmin: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { verifiedAdminTier } = useApp();
+
+  return (
+    <RequireAdmin>
+      {verifiedAdminTier === 'super_admin' ? <>{children}</> : <Navigate to="/admin/dashboard" replace />}
+    </RequireAdmin>
+  );
 };
 
 const RequireVerificationRoute: React.FC = () => {
   const { currentUser, isAuthenticated, loadingAuth, authProfileError } = useApp();
 
   if (loadingAuth) return <AuthLoadingFallback />;
-  if (isAuthenticated && authProfileError) return <AuthProfileErrorFallback />;
+  if (!isAuthenticated || !auth.currentUser) return <Navigate to="/" replace />;
+  if (authProfileError) return <AuthProfileErrorFallback />;
 
-  if (isAuthenticated && currentUser.role === 'faculty') {
+  if (currentUser.role === 'faculty') {
     const requiredStep = resolveFacultyOnboardingStep(currentUser, Boolean(auth.currentUser?.emailVerified));
     if (requiredStep !== 'VERIFY_EMAIL') {
       return <Navigate to={getRouteForFacultyStep(requiredStep)} replace />;
@@ -119,13 +144,18 @@ const RequireFaculty: React.FC<{ targetStep: FacultyOnboardingStep; children: Re
   targetStep,
   children
 }) => {
-  const { currentUser, isAuthenticated, loadingAuth, authProfileError } = useApp();
+  const { currentUser, isAuthenticated, loadingAuth, authProfileError, verifiedAdminTier } = useApp();
 
   if (loadingAuth) return <AuthLoadingFallback />;
-  if (!isAuthenticated) return <Navigate to="/login/faculty" replace />;
+  if (!isAuthenticated || !auth.currentUser) return <Navigate to="/login/faculty" replace />;
   if (authProfileError) return <AuthProfileErrorFallback />;
   if (currentUser.role !== 'faculty') {
-    return <Navigate to={currentUser.role === 'admin' ? '/admin' : '/student/dashboard'} replace />;
+    return (
+      <Navigate
+        to={currentUser.role === 'admin' && verifiedAdminTier ? '/admin/dashboard' : '/student/dashboard'}
+        replace
+      />
+    );
   }
 
   const requiredStep = resolveFacultyOnboardingStep(currentUser, Boolean(auth.currentUser?.emailVerified));
@@ -157,18 +187,21 @@ const RequireRole: React.FC<{
   allowFacultyStep?: FacultyOnboardingStep;
   children: React.ReactNode;
 }> = ({ allowedRoles, allowFacultyStep, children }) => {
-  const { currentUser, isAuthenticated, loadingAuth, authProfileError } = useApp();
+  const { currentUser, isAuthenticated, loadingAuth, authProfileError, verifiedAdminTier } = useApp();
 
   if (loadingAuth) return <AuthLoadingFallback />;
-  if (isAuthenticated && authProfileError) return <AuthProfileErrorFallback />;
-  if (currentUser.role === 'admin') {
-    return <Navigate to="/admin" replace />;
+  if (!isAuthenticated || !auth.currentUser) {
+    return <Navigate to="/" replace />;
+  }
+  if (authProfileError) return <AuthProfileErrorFallback />;
+  if (currentUser.role === 'admin' && verifiedAdminTier) {
+    return <Navigate to="/admin/dashboard" replace />;
   }
   if (!allowedRoles.includes(currentUser.role)) {
     return <Navigate to={currentUser.role === 'faculty' ? '/faculty' : '/student/dashboard'} replace />;
   }
 
-  if (isAuthenticated && currentUser.role === 'faculty') {
+  if (currentUser.role === 'faculty') {
     const requiredStep = resolveFacultyOnboardingStep(currentUser, Boolean(auth.currentUser?.emailVerified));
     if (allowFacultyStep === 'PROFILE_COMPLETE') {
       if (requiredStep === 'VERIFY_EMAIL') {
@@ -182,62 +215,12 @@ const RequireRole: React.FC<{
   return <>{children}</>;
 };
 
-const AdminPlaceholder: React.FC = () => {
-  const { currentUser, logout } = useApp();
-  const navigate = useNavigate();
-
-  const handleLogout = async () => {
-    await logout();
-    navigate('/');
-  };
-
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-[#F3EEFF] via-[#FFFFFF] to-[#EEF2FF] flex flex-col justify-between p-4 sm:p-6 lg:p-8 relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif]">
-      <BackgroundWaves />
-
-      <header className="max-w-[1120px] w-full mx-auto bg-white/95 backdrop-blur-md rounded-2xl shadow-sm border border-slate-200/80 px-6 py-3.5 flex items-center justify-between">
-        <InstitutionalLogos compact />
-        <button
-          onClick={handleLogout}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-colors cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>Sign Out</span>
-        </button>
-      </header>
-
-      <main className="max-w-[560px] w-full mx-auto my-auto py-12">
-        <div className="bg-white rounded-[28px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 text-center space-y-5">
-          <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto">
-            <Shield className="w-7 h-7" />
-          </div>
-          <span className="inline-block px-3 py-1 rounded-full bg-amber-50 text-amber-700 font-extrabold text-[10px] uppercase tracking-wider border border-amber-200">
-            ADMIN MODULE PLACEHOLDER
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-black text-[#14264B] tracking-tight">
-            Admin Portal Under Reconstruction
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-            The Sync Desk Admin module is temporarily offline while it is being rebuilt page by page. Your Admin role and existing Firebase records remain preserved.
-          </p>
-          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 font-semibold">
-            Signed in as <span className="text-slate-900 font-bold">{currentUser.name}</span> ({currentUser.email})
-          </div>
-        </div>
-      </main>
-
-      <footer className="max-w-[1120px] w-full mx-auto text-center text-xs text-slate-500 py-4 mt-auto">
-        Saveetha Engineering College • AICTE Idea Lab • Sync Desk Platform
-      </footer>
-    </div>
-  );
-};
-
 export default function App() {
   return (
     <AppProvider>
       <Router>
-        <Routes>
+        <NavigationHistoryProvider>
+          <Routes>
           <Route path="/" element={<WelcomePage />} />
           <Route path="/welcome" element={<WelcomePage />} />
           <Route path="/login" element={<LoginPage />} />
@@ -282,6 +265,14 @@ export default function App() {
             }
           />
           <Route
+            path="/faculty/profile"
+            element={
+              <RequireFaculty targetStep="DASHBOARD">
+                <ProfilePage expectedRole="faculty" />
+              </RequireFaculty>
+            }
+          />
+          <Route
             path="/faculty/*"
             element={
               <RequireFaculty targetStep="DASHBOARD">
@@ -290,13 +281,23 @@ export default function App() {
             }
           />
           <Route path="/timetable/submit" element={<RequireRole allowedRoles={['student']}><SubmitTimetablePage /></RequireRole>} />
-          <Route path="/join-desk" element={<RequireRole allowedRoles={['student']}><JoinDeskPage /></RequireRole>} />
           <Route path="/student/dashboard" element={<RequireRole allowedRoles={['student']}><StudentDashboardPage /></RequireRole>} />
+          <Route path="/student/profile" element={<RequireRole allowedRoles={['student']}><ProfilePage expectedRole="student" /></RequireRole>} />
           <Route path="/workspace" element={<RequireRole allowedRoles={['student', 'faculty']}><WorkspacePage /></RequireRole>} />
           <Route path="/desk/:deskId" element={<RequireRole allowedRoles={['student', 'faculty']}><WorkspacePage /></RequireRole>} />
-          <Route path="/admin" element={<RequireAdmin><AdminPlaceholder /></RequireAdmin>} />
-          <Route path="/admin/*" element={<RequireAdmin><Navigate to="/admin" replace /></RequireAdmin>} />
+          <Route path="/admin" element={<RequireAdmin><Navigate to="/admin/dashboard" replace /></RequireAdmin>} />
+          <Route path="/admin/dashboard" element={<RequireAdmin><AdminDashboardPage /></RequireAdmin>} />
+          <Route path="/admin/desks" element={<RequireAdmin><AdminDesksPage /></RequireAdmin>} />
+          <Route path="/admin/users" element={<RequireAdmin><AdminUsersPage /></RequireAdmin>} />
+          <Route path="/admin/memberships" element={<RequireAdmin><AdminMembershipsPage /></RequireAdmin>} />
+          <Route path="/admin/analytics" element={<RequireAdmin><AdminAnalyticsPage /></RequireAdmin>} />
+          <Route path="/admin/announcements" element={<RequireAdmin><AdminAnnouncementsPage /></RequireAdmin>} />
+          <Route path="/admin/groups" element={<RequireAdmin><AdminGroupsPage /></RequireAdmin>} />
+          <Route path="/admin/activity" element={<RequireAdmin><AdminActivityLogsPage /></RequireAdmin>} />
+          <Route path="/admin/accounts" element={<RequireSuperAdmin><AdminAccountsPage /></RequireSuperAdmin>} />
+          <Route path="/admin/*" element={<RequireAdmin><Navigate to="/admin/dashboard" replace /></RequireAdmin>} />
           <Route path="/members" element={<RequireRole allowedRoles={['student', 'faculty']}><MembersPage /></RequireRole>} />
+          <Route path="/desks/:deskId/members" element={<RequireRole allowedRoles={['student', 'faculty']}><MembersPage /></RequireRole>} />
           <Route path="/members/:id" element={<RequireRole allowedRoles={['student', 'faculty']}><MemberProfilePage /></RequireRole>} />
           <Route path="/groups" element={<RequireRole allowedRoles={['student', 'faculty']}><GroupsPage /></RequireRole>} />
           <Route path="/groups/:groupId" element={<RequireRole allowedRoles={['student', 'faculty']}><GroupWorkspacePage /></RequireRole>} />
@@ -306,9 +307,9 @@ export default function App() {
           <Route path="/chat" element={<RequireRole allowedRoles={['student', 'faculty']}><ChatPage /></RequireRole>} />
           <Route path="/notifications" element={<RequireRole allowedRoles={['student', 'faculty']}><NotificationsPage /></RequireRole>} />
           <Route path="/activity" element={<RequireRole allowedRoles={['student', 'faculty']}><ActivityLogsPage /></RequireRole>} />
-          <Route path="/settings" element={<RequireRole allowedRoles={['student', 'faculty']}><SettingsPage /></RequireRole>} />
           <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+          </Routes>
+        </NavigationHistoryProvider>
       </Router>
     </AppProvider>
   );

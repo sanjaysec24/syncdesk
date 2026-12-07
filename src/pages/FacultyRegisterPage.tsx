@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
-import { GlobalBackButton } from '../components/common/GlobalBackButton';
+import { BackButton } from '../components/common/BackButton';
 import { User, Mail, Lock, Eye, EyeOff, ArrowRight, UserCheck } from 'lucide-react';
 
 export const FacultyRegisterPage: React.FC = () => {
@@ -56,7 +56,7 @@ export const FacultyRegisterPage: React.FC = () => {
       </header>
 
       <main className="max-w-[520px] w-full mx-auto my-auto py-8 space-y-4">
-        <GlobalBackButton fallbackPath="/login/faculty" />
+        <BackButton fallbackPath="/login/faculty" />
 
         <div className="bg-white rounded-[28px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 space-y-6">
           

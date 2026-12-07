@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { facultyOnboardingService } from '../services';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
+import { BackButton } from '../components/common/BackButton';
 import { User, Lock, ArrowRight, Eye, EyeOff, Shield, GraduationCap, UserCheck } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
@@ -16,6 +17,7 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [resetNotice, setResetNotice] = useState('');
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,7 +31,7 @@ export const LoginPage: React.FC = () => {
     try {
       const signedInUser = await login(username, password, loginRole);
       if (loginRole === 'admin') {
-        navigate('/admin');
+        navigate('/admin/dashboard', { replace: true });
       } else if (loginRole === 'faculty') {
         if (signedInUser) {
           const resolved = await facultyOnboardingService.syncAndResolveFacultyState(
@@ -61,7 +63,8 @@ export const LoginPage: React.FC = () => {
       </header>
 
       {/* Main Centered Login Card */}
-      <main className="max-w-[500px] w-full mx-auto my-auto py-8">
+      <main className="max-w-[500px] w-full mx-auto my-auto py-8 space-y-4">
+        <BackButton fallbackPath="/" />
         <div className="bg-white rounded-[28px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 space-y-6">
           
           {/* Header Section */}
@@ -107,6 +110,12 @@ export const LoginPage: React.FC = () => {
               <Shield className="w-4 h-4" /> Admin
             </button>
           </div>
+
+          {resetNotice && (
+            <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
+              {resetNotice}
+            </div>
+          )}
 
           {error && (
             <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
@@ -159,7 +168,7 @@ export const LoginPage: React.FC = () => {
               </span>
               <button
                 type="button"
-                onClick={() => alert('Password recovery link sent to your verified email.')}
+                onClick={() => setResetNotice('Password recovery instructions can be requested from your role sign-in portal.')}
                 className="text-blue-600 font-bold hover:underline cursor-pointer"
               >
                 Forgot password?

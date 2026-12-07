@@ -5,7 +5,9 @@ import { auth } from '../lib/firebase';
 import { facultyTimetableService, FACULTY_PERIODS } from '../services/facultyTimetableService';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
-import { GlobalBackButton } from '../components/common/GlobalBackButton';
+import { Header } from '../components/common/Header';
+import { BottomNav } from '../components/common/BottomNav';
+import { BackButton } from '../components/common/BackButton';
 import { DayOfWeek, FacultyClassEntry, FacultyPeriodId } from '../types';
 import {
   Plus,
@@ -572,24 +574,41 @@ export const FacultyTimetablePage: React.FC = () => {
     }
   };
 
+  const isOnboarded = currentUser.onboardingCompleted === true;
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#F3EEFF] via-[#FFFFFF] to-[#EEF2FF] flex flex-col justify-between p-4 sm:p-6 lg:p-8 relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif]">
+    <div className="min-h-screen bg-[#F6F7FB] flex flex-col justify-between pb-24 md:pb-12 relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif]">
       <BackgroundWaves />
 
-      {/* Top Institutional Header */}
-      <header className="max-w-[1400px] w-full mx-auto bg-white/95 backdrop-blur-md rounded-2xl shadow-sm border border-slate-200/80 px-6 py-3.5 flex items-center justify-between">
-        <InstitutionalLogos compact />
+      {isOnboarded ? (
+        <Header />
+      ) : (
+        <header className="max-w-[1400px] w-full mx-auto mt-4 sm:mt-6 bg-white/95 backdrop-blur-md rounded-2xl shadow-sm border border-slate-200/80 px-6 py-3.5 flex items-center justify-between">
+          <InstitutionalLogos compact />
 
-        <div className="flex items-center gap-2">
-          <span className="px-3 py-1 rounded-full bg-blue-50 text-blue-700 font-bold text-xs">
-            Timetable Generator (FACULTY)
-          </span>
-        </div>
-      </header>
+          <div className="flex items-center gap-2">
+            <span className="px-3 py-1 rounded-full bg-blue-50 text-blue-700 font-bold text-xs">
+              Timetable Generator (FACULTY)
+            </span>
+          </div>
+        </header>
+      )}
 
       {/* Main Container */}
-      <main className="max-w-[1400px] w-full mx-auto my-6 space-y-6">
-        <GlobalBackButton fallbackPath={isLocked ? '/faculty' : '/profile/complete'} />
+      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5 relative z-10">
+        <BackButton
+          fallbackPath={isOnboarded || isLocked ? '/faculty' : '/profile/complete'}
+          onBeforeNavigate={() => {
+            if (editingEntry) {
+              setEditingEntry(null);
+              return true;
+            }
+            if (showReviewModal) {
+              setShowReviewModal(false);
+              return true;
+            }
+          }}
+        />
 
         {/* Page Title & Action Card */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-100">
@@ -1292,6 +1311,7 @@ export const FacultyTimetablePage: React.FC = () => {
           </div>
         </div>
       )}
+      {isOnboarded && <BottomNav />}
     </div>
   );
 };

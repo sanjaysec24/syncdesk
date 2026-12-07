@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
+import { BackButton } from '../components/common/BackButton';
 import { User, Mail, Lock, Eye, EyeOff, ArrowRight, GraduationCap, UserCheck } from 'lucide-react';
 import { Role } from '../types';
 
@@ -58,7 +59,8 @@ export const RegisterPage: React.FC = () => {
       </header>
 
       {/* Main Centered Registration Card */}
-      <main className="max-w-[520px] w-full mx-auto my-auto py-8">
+      <main className="max-w-[520px] w-full mx-auto my-auto py-8 space-y-4">
+        <BackButton fallbackPath="/login" />
         <div className="bg-white rounded-[28px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 space-y-6">
           
           {/* Header Section */}

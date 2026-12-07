@@ -4,7 +4,7 @@ import { useApp } from '../context/AppContext';
 import { authService, facultyOnboardingService } from '../services';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
-import { GlobalBackButton } from '../components/common/GlobalBackButton';
+import { BackButton } from '../components/common/BackButton';
 import { User, Lock, ArrowRight, Eye, EyeOff, UserCheck } from 'lucide-react';
 
 export const FacultyLoginPage: React.FC = () => {
@@ -71,7 +71,7 @@ export const FacultyLoginPage: React.FC = () => {
       </header>
 
       <main className="max-w-[500px] w-full mx-auto my-auto py-8 space-y-4">
-        <GlobalBackButton fallbackPath="/" />
+        <BackButton fallbackPath="/" />
 
         <div className="bg-white rounded-[28px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 space-y-6">
           <div className="text-center space-y-2">

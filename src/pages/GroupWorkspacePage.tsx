@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
+import { groupService } from '../services';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
+import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
+import { BackButton } from '../components/common/BackButton';
 import {
   Layers,
   Users,
   MapPin,
   Clock,
-  ArrowLeft,
   MessageSquare,
   Sparkles,
   Send,
@@ -17,7 +18,9 @@ import {
   Settings,
   Plus,
   CheckCircle2,
-  Bell
+  Bell,
+  UserPlus,
+  UserMinus
 } from 'lucide-react';
 
 export const GroupWorkspacePage: React.FC = () => {
@@ -29,6 +32,10 @@ export const GroupWorkspacePage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<'overview' | 'discussion' | 'projects' | 'settings'>('overview');
   const [msgInput, setMsgInput] = useState('');
+  const [actionLoading, setActionLoading] = useState(false);
+
+  const isMember = group?.members?.includes(currentUser.id);
+  const isLeader = group?.leaderId === currentUser.id || group?.createdBy === currentUser.id;
 
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,41 +44,34 @@ export const GroupWorkspacePage: React.FC = () => {
     setMsgInput('');
   };
 
-  const groupMembers = users.filter(u => group.members.includes(u.id));
+  const handleToggleJoin = async () => {
+    if (!groupId) return;
+    setActionLoading(true);
+    try {
+      if (isMember) {
+        await groupService.leaveGroup(groupId, currentUser.id);
+      } else {
+        await groupService.joinGroup(groupId, currentUser.id);
+      }
+      window.location.reload();
+    } catch (err) {
+      console.error('Error joining/leaving group:', err);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const groupMembers = users.filter(u => group?.members?.includes(u.id));
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#F3EEFF] via-[#FFFFFF] to-[#EEF2FF] flex flex-col justify-between pb-24 md:pb-12 relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif]">
+    <div className="min-h-screen bg-[#F6F7FB] flex flex-col justify-between pb-24 md:pb-12 relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif]">
       <BackgroundWaves />
 
-      {/* Top Header */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between gap-4">
-          <InstitutionalLogos compact />
-          <div className="flex items-center gap-3">
-            <span className="px-3 py-1 rounded-full bg-blue-50 text-blue-700 font-extrabold text-xs border border-blue-100 uppercase">
-              {currentUser.role}
-            </span>
-            <img
-              src={currentUser.avatar}
-              alt={currentUser.name}
-              className="w-10 h-10 rounded-xl object-cover border-2 border-white shadow-xs"
-            />
-          </div>
-        </div>
-      </header>
+      <Header />
 
       {/* Main Content */}
-      <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 space-y-8 relative z-10">
-        
-        {/* Breadcrumb & Back Navigation */}
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => navigate(deskId ? `/desk/${deskId}` : '/groups')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs shadow-xs transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" /> Back to {deskId ? 'Desk Workspace' : 'Groups Directory'}
-          </button>
-        </div>
+      <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 relative z-10">
+        <BackButton fallbackPath={deskId ? `/desks/${deskId}/groups` : '/groups'} />
 
         {/* Group Hero Card */}
         <div className="bg-white rounded-[24px] p-6 sm:p-8 shadow-xl shadow-blue-950/5 border border-slate-100 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
@@ -94,15 +94,35 @@ export const GroupWorkspacePage: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700">
               <Users className="w-4 h-4 text-blue-600" />
               <span>{groupMembers.length} Members</span>
             </div>
-            <div className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700">
-              <MapPin className="w-4 h-4 text-purple-600" />
-              <span>{group.room}</span>
-            </div>
+
+            {!isLeader && (
+              <button
+                onClick={handleToggleJoin}
+                disabled={actionLoading}
+                className={`px-5 py-2.5 rounded-2xl font-extrabold text-xs transition-all flex items-center gap-2 cursor-pointer shadow-md ${
+                  isMember
+                    ? 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200'
+                    : 'bg-[#2563EB] text-white hover:bg-blue-700 shadow-blue-500/25'
+                }`}
+              >
+                {isMember ? (
+                  <>
+                    <UserMinus className="w-4 h-4" />
+                    <span>Leave Group</span>
+                  </>
+                ) : (
+                  <>
+                    <UserPlus className="w-4 h-4" />
+                    <span>Join Group</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
 
@@ -152,6 +172,12 @@ export const GroupWorkspacePage: React.FC = () => {
                 <p className="text-sm text-slate-600 leading-relaxed">
                   {group.description}
                 </p>
+                {group.purpose && (
+                  <div className="p-4 rounded-2xl bg-blue-50/50 border border-blue-100 space-y-1">
+                    <span className="text-[10px] font-extrabold text-blue-700 uppercase">Core Purpose</span>
+                    <p className="text-xs font-semibold text-slate-800">{group.purpose}</p>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-slate-100">
                   <div className="flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-100">
                     <Clock className="w-5 h-5 text-indigo-600" />
@@ -203,7 +229,7 @@ export const GroupWorkspacePage: React.FC = () => {
                       <img src={m.avatar} alt={m.name} className="w-10 h-10 rounded-xl object-cover shadow-xs" />
                       <div>
                         <h4 className="font-extrabold text-slate-900 text-xs">{m.name}</h4>
-                        <p className="text-[10px] text-slate-500 font-semibold">{m.department.split(' ')[0]} • {m.role}</p>
+                        <p className="text-[10px] text-slate-500 font-semibold">{m.department?.split(' ')[0]} • {m.role}</p>
                       </div>
                     </div>
                     {m.id === group.leaderId && (

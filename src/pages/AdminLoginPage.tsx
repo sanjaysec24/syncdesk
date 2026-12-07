@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
-import { GlobalBackButton } from '../components/common/GlobalBackButton';
+import { BackButton } from '../components/common/BackButton';
 import { User, Lock, ArrowRight, Eye, EyeOff, Shield } from 'lucide-react';
 
 export const AdminLoginPage: React.FC = () => {
@@ -19,17 +19,31 @@ export const AdminLoginPage: React.FC = () => {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!email || !password) {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
       setError('Please enter both Admin Email and Password.');
       return;
     }
 
     setLoading(true);
     try {
-      await login(email, password, 'admin');
-      navigate('/admin');
+      const signedInAdmin = await login(trimmedEmail, password, 'admin');
+      if (!signedInAdmin || signedInAdmin.role !== 'admin' || !signedInAdmin.adminTier) {
+        setError('Access denied. This account does not have Administrator authorization.');
+        return;
+      }
+      navigate('/admin/dashboard', { replace: true });
     } catch (err: any) {
-      setError(err.message || 'Invalid Admin credentials.');
+      const code = err?.code || '';
+      if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+        setError('Invalid Admin email or password.');
+      } else if (code === 'auth/too-many-requests') {
+        setError('Too many failed sign-in attempts. Please wait and try again.');
+      } else if (code === 'auth/network-request-failed') {
+        setError('Network error while contacting Firebase Authentication. Please check your connection.');
+      } else {
+        setError(err?.message || 'Unable to sign in as Administrator.');
+      }
     } finally {
       setLoading(false);
     }
@@ -44,7 +58,7 @@ export const AdminLoginPage: React.FC = () => {
       </header>
 
       <main className="max-w-[500px] w-full mx-auto my-auto py-8 space-y-4">
-        <GlobalBackButton fallbackPath="/" />
+        <BackButton fallbackPath="/" />
 
         <div className="bg-white rounded-[28px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 space-y-6">
           <div className="text-center space-y-2">

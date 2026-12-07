@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { groupService } from '../services';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
-import { Layers, Users, MapPin, Clock, Plus, Sparkles, ArrowRight, X, ArrowLeft, Search, Award, Star, Code, Calendar, CheckCircle2 } from 'lucide-react';
+import { BackButton } from '../components/common/BackButton';
+import { Layers, Users, MapPin, Clock, Plus, Sparkles, ArrowRight, X, Search, Award, Star, Code, Calendar, CheckCircle2 } from 'lucide-react';
 import { GroupTeam } from '../types';
 
 export const GroupsPage: React.FC = () => {
@@ -11,31 +13,31 @@ export const GroupsPage: React.FC = () => {
   const { groups, addGroup, currentUser, users } = useApp();
   const navigate = useNavigate();
 
-  const currentDesk = groups[0]; // Or matching desk
-
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [purpose, setPurpose] = useState('');
   const [category, setCategory] = useState<GroupTeam['category']>('AICTE Idea Lab');
   const [room, setRoom] = useState('Idea Lab Pod 1');
   const [meetingTime, setMeetingTime] = useState('Wednesdays 03:00 PM');
 
   const totalGroupsCount = groups.length;
   const totalGroupMembers = groups.reduce((acc, g) => acc + (g.membersCount || g.members.length), 0);
-  const activeGroupsCount = groups.length;
+  const activeGroupsCount = groups.filter(g => g.groupStatus === 'approved' || (!g.groupStatus && (g.status as string) !== 'pending')).length;
   const projectTeamsCount = groups.filter(g => g.category === 'Capstone Project' || g.category === 'AICTE Idea Lab').length;
 
   const filteredGroups = groups.filter(g => {
     const matchesSearch = g.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
                           g.description.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesCat = categoryFilter === 'all' || g.category === categoryFilter;
-    return matchesSearch && matchesCat;
+    const isApprovedOrOwn = g.groupStatus === 'approved' || (!g.groupStatus && (g.status as string) !== 'pending') || g.createdBy === currentUser.id || g.leaderId === currentUser.id;
+    return matchesSearch && matchesCat && isApprovedOrOwn;
   });
 
-  const handleCreateGroup = (e: React.FormEvent) => {
+  const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
 
@@ -43,19 +45,30 @@ export const GroupsPage: React.FC = () => {
       id: `g-${Date.now()}`,
       name,
       description,
+      purpose,
       category,
       leaderId: currentUser.id,
+      createdBy: currentUser.id,
       membersCount: 1,
       meetingTime,
       room,
+      deskId: deskId || 'desk-1',
+      groupStatus: 'pending',
+      status: 'active',
       avatar: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=150&auto=format&fit=crop&q=80',
       members: [currentUser.id]
     };
 
-    addGroup(newGroup);
-    setName('');
-    setDescription('');
-    setShowCreateModal(false);
+    try {
+      await groupService.createGroup(newGroup, currentUser.id);
+      addGroup(newGroup);
+      setName('');
+      setDescription('');
+      setPurpose('');
+      setShowCreateModal(false);
+    } catch (err) {
+      console.error('Error creating group:', err);
+    }
   };
 
   const handleOpenGroup = (groupId: string) => {
@@ -70,9 +83,18 @@ export const GroupsPage: React.FC = () => {
     <div className="min-h-screen bg-[#F6F5FB] font-['Plus_Jakarta_Sans',sans-serif] pb-24 md:pb-12">
       <Header />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-        
-        {/* Breadcrumb & Back */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+        <BackButton
+          fallbackPath={deskId ? `/desk/${deskId}` : '/workspace'}
+          onBeforeNavigate={() => {
+            if (showCreateModal) {
+              setShowCreateModal(false);
+              return true;
+            }
+          }}
+        />
+
+        {/* Breadcrumb & Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-400">
@@ -87,13 +109,6 @@ export const GroupsPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3">
-            <button
-              onClick={() => navigate(deskId ? `/desk/${deskId}` : '/workspace')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs shadow-2xs border border-slate-200 transition-colors cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" /> Back to Desk Workspace
-            </button>
-
             {(currentUser.role === 'student' || currentUser.role === 'faculty' || currentUser.role === 'admin') && (
               <button
                 onClick={() => setShowCreateModal(true)}
@@ -180,7 +195,9 @@ export const GroupsPage: React.FC = () => {
         {/* Groups Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
           {filteredGroups.map(group => {
-            const leader = users.find(u => u.id === group.leaderId) || users[0];
+            const isPending = group.groupStatus === 'pending' || (group.status as string) === 'pending';
+            const isRejected = group.groupStatus === 'rejected';
+
             return (
               <div
                 key={group.id}
@@ -196,9 +213,21 @@ export const GroupsPage: React.FC = () => {
                         className="w-16 h-16 rounded-2xl object-cover border-2 border-white shadow-md group-hover:scale-105 transition-transform"
                       />
                       <div>
-                        <span className="px-3 py-1 rounded-full bg-blue-50 text-blue-700 font-extrabold uppercase tracking-wider text-[10px] border border-blue-100">
-                          {group.category}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="px-3 py-1 rounded-full bg-blue-50 text-blue-700 font-extrabold uppercase tracking-wider text-[10px] border border-blue-100">
+                            {group.category}
+                          </span>
+                          {isPending && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 font-extrabold text-[10px] border border-amber-200">
+                              Pending Approval
+                            </span>
+                          )}
+                          {isRejected && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 font-extrabold text-[10px] border border-rose-200">
+                              Rejected
+                            </span>
+                          )}
+                        </div>
                         <h3 className="text-lg sm:text-xl font-black text-slate-900 mt-1.5 group-hover:text-blue-600 transition-colors">{group.name}</h3>
                       </div>
                     </div>
@@ -237,7 +266,7 @@ export const GroupsPage: React.FC = () => {
         {/* Create Group Modal */}
         {showCreateModal && (
           <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white rounded-[28px] shadow-2xl border border-slate-100 max-w-lg w-full p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95">
+            <div className="bg-white rounded-[28px] shadow-2xl border border-slate-100 max-w-lg w-full p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto">
               <div className="flex items-center justify-between pb-4 border-b border-slate-100">
                 <h3 className="text-xl font-black text-slate-900">Create New Team / Squad</h3>
                 <button
@@ -301,6 +330,17 @@ export const GroupsPage: React.FC = () => {
                 </div>
 
                 <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">Purpose / Objective</label>
+                  <input
+                    type="text"
+                    value={purpose}
+                    onChange={e => setPurpose(e.target.value)}
+                    placeholder="e.g. Develop edge AI vision models for robotic navigation"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3 px-4 text-sm font-semibold text-slate-900"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
                   <label className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">Description</label>
                   <textarea
                     rows={3}
@@ -310,6 +350,10 @@ export const GroupsPage: React.FC = () => {
                     className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-sm font-semibold text-slate-900"
                   />
                 </div>
+
+                <p className="text-[11px] text-slate-500 bg-blue-50/60 p-3 rounded-xl border border-blue-100">
+                  Note: Newly created groups are submitted for admin approval before appearing in the public desk directory.
+                </p>
 
                 <div className="pt-4 flex items-center justify-end gap-3">
                   <button
@@ -323,7 +367,7 @@ export const GroupsPage: React.FC = () => {
                     type="submit"
                     className="px-6 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs shadow-lg shadow-blue-500/25 cursor-pointer"
                   >
-                    Create Team
+                    Submit for Approval
                   </button>
                 </div>
               </form>

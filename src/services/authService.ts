@@ -11,15 +11,20 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { User, Role } from '../types';
 import { facultyOnboardingService } from './facultyOnboardingService';
+import { adminAuthService } from './adminAuthService';
 
 export const authService = {
   async loginWithUsername(username: string, pass: string, expectedRole?: Role): Promise<User | null> {
     const cleanUsername = username.trim().toLowerCase();
-    
+
     let email = cleanUsername;
     let userRole: Role | undefined = undefined;
 
     if (!cleanUsername.includes('@')) {
+      if (expectedRole === 'admin') {
+        throw new Error('Please sign in using your authorized Administrator email address.');
+      }
+
       try {
         const usernameDoc = await getDoc(doc(db, 'usernames', cleanUsername));
         if (usernameDoc.exists()) {
@@ -37,19 +42,26 @@ export const authService = {
       }
     }
 
-    if (expectedRole && userRole && userRole !== expectedRole && expectedRole !== 'admin') {
+    if (expectedRole && userRole && userRole !== expectedRole) {
       throw new Error(`Access denied. This portal is for ${expectedRole}s only.`);
     }
 
     const cred = await signInWithEmailAndPassword(auth, email, pass);
+
+    if (expectedRole === 'admin') {
+      const verifiedAdmin = await adminAuthService.verifyAdminSession(cred.user, true);
+      return verifiedAdmin.user;
+    }
+
     const resolvedRole = expectedRole || userRole;
 
     try {
       const userDoc = await getDoc(doc(db, 'users', cred.user.uid));
       if (userDoc.exists()) {
         const userData = userDoc.data() as User;
-        if (expectedRole && userData.role !== expectedRole && expectedRole !== 'admin' && userData.role !== 'admin') {
-          throw new Error(`Account role mismatch. Expected ${expectedRole}.`);
+        if (expectedRole && userData.role !== expectedRole) {
+          await signOut(auth).catch(() => {});
+          throw new Error(`Access denied. This portal is for ${expectedRole}s only.`);
         }
 
         if (userData.role === 'faculty') {
@@ -79,7 +91,7 @@ export const authService = {
         email,
         role: 'faculty',
         department: 'Computer Science & Engineering',
-        avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
+        avatar: '',
         status: 'free',
         currentLocation: 'AICTE Idea Lab',
         emailVerified: cred.user.emailVerified,
@@ -109,9 +121,9 @@ export const authService = {
       id: cred.user.uid,
       name: email.split('@')[0],
       email,
-      role: expectedRole || (email.includes('admin') ? 'admin' : email.includes('faculty') ? 'faculty' : 'student'),
+      role: expectedRole === 'faculty' ? 'faculty' : 'student',
       department: 'Computer Science & Engineering',
-      avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
+      avatar: '',
       status: 'free',
       currentLocation: 'AICTE Idea Lab',
       timetableSubmitted: false,
@@ -121,6 +133,10 @@ export const authService = {
   },
 
   async registerUser(username: string, email: string, pass: string, userData: Partial<User>): Promise<User> {
+    if (userData.role === 'admin') {
+      throw new Error('Public administrator registration is disabled.');
+    }
+
     const cleanUsername = username.trim().toLowerCase();
     
     try {
@@ -153,7 +169,7 @@ export const authService = {
       department: userData.department || 'Computer Science & Engineering',
       year: userData.year,
       designation: userData.designation,
-      avatar: userData.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
+      avatar: userData.avatar || '',
       status: 'free',
       currentLocation: 'AICTE Idea Lab',
       emailVerified: false,

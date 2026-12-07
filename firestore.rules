@@ -2,86 +2,542 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // =========================================================================
     // Default Deny Baseline
+    // =========================================================================
     match /{document=**} {
       allow read, write: if false;
     }
 
+    // =========================================================================
+    // Authentication & Role Helper Functions
+    // =========================================================================
     function isAuthenticated() {
       return request.auth != null;
-    }
-
-    function isAdmin() {
-      return isAuthenticated() && (request.auth.token.admin == true || request.auth.token.role == 'admin');
     }
 
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
-    // Users & Profiles (authenticated users can read; owners or admins can write)
-    match /users/{userId} {
-      allow read, list: if isAuthenticated();
-      allow write: if isAuthenticated() && (isOwner(userId) || isAdmin());
+    function adminRegistryExists(uid) {
+      return exists(/databases/$(database)/documents/admins/$(uid));
     }
 
+    function isActiveAdminRegistryDoc(uid) {
+      return adminRegistryExists(uid)
+        && get(/databases/$(database)/documents/admins/$(uid)).data.get('active', false) == true
+        && get(/databases/$(database)/documents/admins/$(uid)).data.get('isDeleted', false) != true
+        && (
+          get(/databases/$(database)/documents/admins/$(uid)).data.get('tier', '') in ['admin', 'super_admin']
+          || get(/databases/$(database)/documents/admins/$(uid)).data.get('role', '') in ['admin', 'super_admin']
+          || get(/databases/$(database)/documents/admins/$(uid)).data.get('superAdmin', false) == true
+        );
+    }
+
+    // If an /admins/{uid} record exists and is inactive/archived, revoke even stale token claims.
+    function notRevokedInAdminRegistry(uid) {
+      return !adminRegistryExists(uid)
+        || (
+          get(/databases/$(database)/documents/admins/$(uid)).data.get('active', false) == true
+          && get(/databases/$(database)/documents/admins/$(uid)).data.get('isDeleted', false) != true
+        );
+    }
+
+    function isSuperAdmin() {
+      return isAuthenticated()
+        && notRevokedInAdminRegistry(request.auth.uid)
+        && (
+          request.auth.token.superAdmin == true
+          || request.auth.token.super_admin == true
+          || request.auth.token.adminTier == 'super_admin'
+          || request.auth.token.role == 'super_admin'
+          || (
+            adminRegistryExists(request.auth.uid)
+            && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('active', false) == true
+            && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('isDeleted', false) != true
+            && (
+              get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('tier', '') == 'super_admin'
+              || get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('role', '') == 'super_admin'
+              || get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('superAdmin', false) == true
+            )
+          )
+        );
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && notRevokedInAdminRegistry(request.auth.uid)
+        && (
+          request.auth.token.admin == true
+          || request.auth.token.role == 'admin'
+          || request.auth.token.adminTier in ['admin', 'super_admin']
+          || isSuperAdmin()
+          || isActiveAdminRegistryDoc(request.auth.uid)
+        );
+    }
+
+    // =========================================================================
+    // Domain Validation Helpers
+    // =========================================================================
+    function isActiveOfficialDeskData(data) {
+      return data.get('isDeleted', false) != true
+        && !('deletedAt' in data && data.deletedAt != null)
+        && data.get('isActive', true) != false
+        && data.get('status', 'active') == 'active';
+    }
+
+    function deskAllowsDirectJoin(deskId) {
+      let desk = get(/databases/$(database)/documents/desks/$(deskId)).data;
+      return isActiveOfficialDeskData(desk)
+        && desk.get('joiningPolicy', 'open') == 'open';
+    }
+
+    function validFeaturedDeskState(data) {
+      return (
+        !data.keys().hasAny(['isFeatured']) || data.isFeatured is bool
+      )
+      && (!data.keys().hasAny(['featured']) || data.featured is bool)
+      && (
+        !data.keys().hasAny(['featuredOrder'])
+        || data.featuredOrder == null
+        || (data.featuredOrder is int && data.featuredOrder >= 0)
+      )
+      && (
+        !data.keys().hasAny(['featuredRank'])
+        || data.featuredRank == null
+        || (data.featuredRank is int && data.featuredRank >= 0)
+      )
+      && (
+        (data.get('isFeatured', false) != true && data.get('featured', false) != true)
+        || isActiveOfficialDeskData(data)
+      );
+    }
+
+    function pendingRequestsUpdateValid(newData, oldData) {
+      return !newData.diff(oldData).affectedKeys().hasAny(['pendingMembershipRequests'])
+        || (
+          newData.pendingMembershipRequests is map
+          && (
+            !('pendingMembershipRequests' in oldData && oldData.pendingMembershipRequests is map)
+            || (
+              newData.pendingMembershipRequests.diff(oldData.pendingMembershipRequests).removedKeys().size() == 0
+              && newData.pendingMembershipRequests.diff(oldData.pendingMembershipRequests).changedKeys().size() == 0
+            )
+          )
+        );
+    }
+
+    function validOptionalBoundedString(data, field, maxLen) {
+      return !data.keys().hasAny([field])
+        || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function validOptionalProfileUrl(data, field) {
+      return !data.keys().hasAny([field])
+        || (
+          data[field] is string
+          && data[field].size() <= 300
+          && (data[field] == '' || data[field].matches('^https?://.*'))
+        );
+    }
+
+    function validOptionalTagList(data, field) {
+      return !data.keys().hasAny([field])
+        || (
+          data[field] is list
+          && data[field].size() <= 25
+          && (data[field].size() == 0 || data[field][0] is string)
+        );
+    }
+
+    function validUserResumeField(data, userId) {
+      return !data.keys().hasAny(['resume'])
+        || data.resume == null
+        || (
+          data.resume is map
+          && data.resume.keys().hasAll(['url', 'fileName', 'storagePath', 'fileSize'])
+          && data.resume.url is string
+          && data.resume.url.size() <= 1000
+          && data.resume.fileName is string
+          && data.resume.fileName.size() > 0
+          && data.resume.fileName.size() <= 200
+          && data.resume.storagePath is string
+          && data.resume.storagePath.size() <= 300
+          && data.resume.storagePath.matches('^users/' + userId + '/resume/.*')
+          && data.resume.fileSize is int
+          && data.resume.fileSize > 0
+          && data.resume.fileSize <= 5242880
+        );
+    }
+
+    function validUserPrivacyField(data) {
+      return !data.keys().hasAny(['privacySettings'])
+        || (
+          data.privacySettings is map
+          && data.privacySettings.keys().hasOnly(['showEmail', 'showPhone', 'showWhatsapp', 'publicProfileEnabled'])
+        );
+    }
+
+    function validUserProfileData(data, userId) {
+      return validOptionalBoundedString(data, 'name', 120)
+        && validOptionalBoundedString(data, 'department', 120)
+        && validOptionalBoundedString(data, 'year', 60)
+        && validOptionalBoundedString(data, 'designation', 80)
+        && validOptionalBoundedString(data, 'bio', 1500)
+        && validOptionalBoundedString(data, 'phone', 30)
+        && validOptionalBoundedString(data, 'whatsappNumber', 30)
+        && validOptionalBoundedString(data, 'avatar', 1000)
+        && validOptionalBoundedString(data, 'avatarPath', 300)
+        && validOptionalBoundedString(data, 'coverPhoto', 1000)
+        && validOptionalBoundedString(data, 'coverPhotoPath', 300)
+        && validOptionalBoundedString(data, 'coverPosition', 60)
+        && validOptionalProfileUrl(data, 'linkedinUrl')
+        && validOptionalProfileUrl(data, 'githubUrl')
+        && validOptionalTagList(data, 'skills')
+        && validOptionalTagList(data, 'interests')
+        && validOptionalTagList(data, 'areasOfExpertise')
+        && validUserResumeField(data, userId)
+        && validUserPrivacyField(data);
+    }
+
+    // =========================================================================
+    // Trusted Admin Registry (/admins/{adminUid})
+    // - Admins may read their own record; all Admins may list registry.
+    // - Only Super Admins may create/update/delete OTHER Admin records.
+    // - Self-mutation/self-deactivation/self-deletion is strictly blocked.
+    // =========================================================================
+    match /admins/{adminUid} {
+      allow get: if isOwner(adminUid) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isSuperAdmin()
+        && request.auth.uid != adminUid
+        && request.resource.data.active is bool
+        && (
+          request.resource.data.get('tier', '') in ['admin', 'super_admin']
+          || request.resource.data.get('role', '') in ['admin', 'super_admin']
+          || request.resource.data.get('superAdmin', false) == true
+        )
+        && (!request.resource.data.keys().hasAny(['uid']) || request.resource.data.uid == adminUid)
+        && (!request.resource.data.keys().hasAny(['email']) || request.resource.data.email is string);
+      allow delete: if isSuperAdmin() && request.auth.uid != adminUid;
+    }
+
+    // =========================================================================
+    // Active Presence Heartbeats (/presence/{userId})
+    // - Users may read/write only their own validated heartbeat doc.
+    // - Admins may list active heartbeats for dashboard count.
+    // =========================================================================
+    match /presence/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isOwner(userId)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.active is bool
+        && (request.resource.data.lastActiveAt is int || request.resource.data.lastActiveAt is float)
+        && request.resource.data.updatedAt is string
+        && (!request.resource.data.keys().hasAny(['role']) || request.resource.data.role in ['admin', 'student', 'faculty']);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Users & Profiles (/users/{userId})
+    // - Authenticated users may get individual profiles for shared workspace views.
+    // - Listing all users is restricted to Admins (metrics & membership stats).
+    // - Owners cannot self-assign admin role, mutate adminTier/deleted flags,
+    //   alter immutable regNumber/employeeId once assigned, spoof emailVerified,
+    //   clear rejectedDeskRequestIds, or alter existing pendingMembershipRequests.
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isAuthenticated();
+      allow list: if isAdmin();
+      allow create: if isAdmin() || (
+        isOwner(userId)
+        && (!request.resource.data.keys().hasAny(['id']) || request.resource.data.id == request.auth.uid)
+        && request.resource.data.get('role', 'student') in ['student', 'faculty']
+        && validUserProfileData(request.resource.data, userId)
+        && !request.resource.data.keys().hasAny([
+          'adminTier',
+          'isDeleted',
+          'deletedAt',
+          'deletedBy',
+          'rejectedDeskRequestIds'
+        ])
+      );
+      allow update: if isAdmin() || (
+        isOwner(userId)
+        && request.resource.data.get('role', 'student') in ['student', 'faculty']
+        && (!resource.data.keys().hasAny(['role']) || request.resource.data.role == resource.data.role)
+        && (!resource.data.keys().hasAny(['id']) || request.resource.data.id == resource.data.id)
+        && (!('regNumber' in resource.data) || resource.data.regNumber == null || resource.data.regNumber == '' || request.resource.data.regNumber == resource.data.regNumber)
+        && (!('employeeId' in resource.data) || resource.data.employeeId == null || resource.data.employeeId == '' || request.resource.data.employeeId == resource.data.employeeId)
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['emailVerified'])
+          || request.resource.data.emailVerified != true
+          || request.auth.token.email_verified == true
+        )
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'adminTier',
+          'isDeleted',
+          'deletedAt',
+          'deletedBy',
+          'rejectedDeskRequestIds'
+        ])
+        && validUserProfileData(request.resource.data, userId)
+        && pendingRequestsUpdateValid(request.resource.data, resource.data)
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Legacy / reserved role-specific collections (least-privilege hardened)
     match /students/{studentId} {
-      allow read, list: if isAuthenticated();
-      allow write: if isAuthenticated() && (isOwner(studentId) || isAdmin());
+      allow get: if isOwner(studentId) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() || (
+        isOwner(studentId)
+        && (!request.resource.data.keys().hasAny(['role']) || request.resource.data.role == 'student')
+      );
+      allow delete: if isAdmin();
     }
 
     match /faculty/{facultyId} {
-      allow read, list: if isAuthenticated();
-      allow write: if isAuthenticated() && (isOwner(facultyId) || isAdmin());
+      allow get: if isOwner(facultyId) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() || (
+        isOwner(facultyId)
+        && (!request.resource.data.keys().hasAny(['role']) || request.resource.data.role == 'faculty')
+      );
+      allow delete: if isAdmin();
     }
 
-    // Username lookup: allow exact document get for login resolution, forbid list enumeration
+    // =========================================================================
+    // Username Lookup Index (/usernames/{username})
+    // - Exact document get allowed for pre-login ID resolution; list blocked.
+    // - Create binds uid to auth.uid and disallows admin registration.
+    // =========================================================================
     match /usernames/{username} {
       allow get: if true;
       allow list: if false;
-      allow write: if isAuthenticated();
+      allow create: if isAuthenticated()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.role in ['student', 'faculty']
+        && request.resource.data.email is string
+        && request.resource.data.email.size() > 0;
+      allow update, delete: if isAdmin();
     }
 
-    // Timetables: owners or admins can write; authenticated users can read
+    // =========================================================================
+    // Timetables (/timetables/{userId})
+    // - Authenticated get allowed for member availability inspection; list Admin-only.
+    // - Owners may create/update while not FINALIZED/LOCKED; Admins manage any.
+    // =========================================================================
     match /timetables/{userId} {
-      allow read, list: if isAuthenticated();
-      allow write: if isAuthenticated() && (isOwner(userId) || isAdmin());
+      allow get: if isAuthenticated();
+      allow list: if isAdmin();
+      allow create: if isAdmin() || (
+        isOwner(userId)
+        && (!request.resource.data.keys().hasAny(['uid']) || request.resource.data.uid == request.auth.uid)
+        && (!request.resource.data.keys().hasAny(['role']) || request.resource.data.role in ['student', 'faculty'])
+      );
+      allow update: if isAdmin() || (
+        isOwner(userId)
+        && (!request.resource.data.keys().hasAny(['uid']) || request.resource.data.uid == request.auth.uid)
+        && (!request.resource.data.keys().hasAny(['role']) || request.resource.data.role in ['student', 'faculty'])
+        && !(resource.data.get('status', 'DRAFT') in ['FINALIZED', 'LOCKED'])
+      );
+      allow delete: if isAdmin();
     }
 
-    // Desks: Admin-only management; authenticated users can read
+    // =========================================================================
+    // Official Desks (/desks/{deskId})
+    // - Direct document get restricted to Admins or active non-deleted desks.
+    // - List supports discovery queries (client filters active desks cleanly,
+    //   preserving compatibility with legacy docs lacking optional status/delete fields).
+    // - Create/Update strictly Admin-only with schema, featured, and soft-delete checks.
+    // - Permanent delete forbidden (soft-delete archive only).
+    // =========================================================================
     match /desks/{deskId} {
-      allow read, list: if isAuthenticated();
-      allow write: if isAdmin();
+      allow get: if isAdmin() || isActiveOfficialDeskData(resource.data);
+      allow list: if isAuthenticated();
+      allow create: if isAdmin()
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.category is string
+        && request.resource.data.category.size() > 0
+        && (!request.resource.data.keys().hasAny(['joiningPolicy']) || request.resource.data.joiningPolicy in ['open', 'approval', 'restricted'])
+        && (!request.resource.data.keys().hasAny(['status']) || request.resource.data.status in ['active', 'inactive', 'archived'])
+        && (!request.resource.data.keys().hasAny(['isActive']) || request.resource.data.isActive is bool)
+        && (!request.resource.data.keys().hasAny(['isDeleted']) || request.resource.data.isDeleted == false)
+        && (!request.resource.data.keys().hasAny(['deletedAt']) || request.resource.data.deletedAt == null)
+        && (!request.resource.data.keys().hasAny(['deletedBy']) || request.resource.data.deletedBy == null)
+        && (!request.resource.data.keys().hasAny(['createdBy']) || request.resource.data.createdBy == request.auth.uid)
+        && (!request.resource.data.keys().hasAny(['updatedBy']) || request.resource.data.updatedBy == request.auth.uid)
+        && validFeaturedDeskState(request.resource.data);
+      allow update: if isAdmin()
+        && (!request.resource.data.keys().hasAny(['name']) || (request.resource.data.name is string && request.resource.data.name.size() > 0))
+        && (!request.resource.data.keys().hasAny(['description']) || (request.resource.data.description is string && request.resource.data.description.size() > 0))
+        && (!request.resource.data.keys().hasAny(['category']) || (request.resource.data.category is string && request.resource.data.category.size() > 0))
+        && (!request.resource.data.keys().hasAny(['joiningPolicy']) || request.resource.data.joiningPolicy in ['open', 'approval', 'restricted'])
+        && (!request.resource.data.keys().hasAny(['status']) || request.resource.data.status in ['active', 'inactive', 'archived'])
+        && (!request.resource.data.keys().hasAny(['isActive']) || request.resource.data.isActive is bool)
+        && (!request.resource.data.keys().hasAny(['isDeleted']) || request.resource.data.isDeleted is bool)
+        && (!resource.data.keys().hasAny(['createdBy']) || request.resource.data.createdBy == resource.data.createdBy)
+        && (!resource.data.keys().hasAny(['createdAt']) || request.resource.data.createdAt == resource.data.createdAt)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['updatedBy']) || request.resource.data.updatedBy == request.auth.uid)
+        && (
+          request.resource.data.get('isDeleted', false) != true
+          || (
+            request.resource.data.deletedBy is string
+            && request.resource.data.deletedAt is string
+            && (
+              resource.data.get('isDeleted', false) == true
+              || request.resource.data.deletedBy == request.auth.uid
+            )
+            && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['deletedBy']) || request.resource.data.deletedBy == request.auth.uid)
+            && request.resource.data.get('isFeatured', false) != true
+            && request.resource.data.get('featured', false) != true
+            && (!request.resource.data.keys().hasAny(['featuredOrder']) || request.resource.data.featuredOrder == null)
+          )
+        )
+        && (
+          !(resource.data.get('isDeleted', false) == true && request.resource.data.get('isDeleted', false) == false)
+          || (
+            (!request.resource.data.keys().hasAny(['deletedAt']) || request.resource.data.deletedAt == null)
+            && (!request.resource.data.keys().hasAny(['deletedBy']) || request.resource.data.deletedBy == null)
+          )
+        )
+        && validFeaturedDeskState(request.resource.data);
+      allow delete: if false;
     }
 
-    // Desk Memberships
+    // =========================================================================
+    // Desk Memberships (/deskMembers/{membershipId})
+    // - Authenticated read/list for member counts and workspace verification.
+    // - Self-join allowed ONLY for deterministic {deskId}_{uid} IDs on active
+    //   'open' desks, with role bound to user profile and status == 'active'.
+    // - Self-delete allowed ONLY on active memberships (cannot delete rejected
+    //   records to bypass Admin rejection). Admins manage approvals/rejections.
+    // =========================================================================
     match /deskMembers/{membershipId} {
       allow read, list: if isAuthenticated();
-      allow write: if isAuthenticated();
+      allow create: if isAdmin() || (
+        isAuthenticated()
+        && request.resource.data.deskId is string
+        && request.resource.data.deskId.size() > 0
+        && request.resource.data.uid == request.auth.uid
+        && membershipId == request.resource.data.deskId + '_' + request.auth.uid
+        && request.resource.data.role in ['student', 'faculty']
+        && (
+          !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          || !('role' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+          || request.resource.data.role == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        )
+        && request.resource.data.status == 'active'
+        && exists(/databases/$(database)/documents/desks/$(request.resource.data.deskId))
+        && deskAllowsDirectJoin(request.resource.data.deskId)
+      );
+      allow update: if isAdmin() || (
+        isAuthenticated()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.deskId == resource.data.deskId
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.status == resource.data.status
+        && resource.data.status == 'active'
+      );
+      allow delete: if isAdmin() || (
+        isAuthenticated()
+        && resource.data.uid == request.auth.uid
+        && resource.data.get('status', 'active') == 'active'
+      );
     }
 
-    // Groups & Teams
+    // =========================================================================
+    // Sub-Groups & Teams (/groups/{groupId})
+    // - Authenticated reads; creation bound to creatorUid/leaderId; only leader,
+    //   creator, or Admin may modify or delete.
+    // =========================================================================
     match /groups/{groupId} {
       allow read, list: if isAuthenticated();
-      allow write: if isAuthenticated();
+      allow create: if isAdmin() || (
+        isAuthenticated()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.groupStatus == 'pending'
+        && (!request.resource.data.keys().hasAny(['leaderId']) || request.resource.data.leaderId == request.auth.uid)
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+      );
+      allow update: if isAdmin() || (
+        isAuthenticated()
+        && (
+          resource.data.get('leaderId', '') == request.auth.uid
+          || resource.data.get('createdBy', '') == request.auth.uid
+          || (resource.data.get('members', []) is list && request.auth.uid in resource.data.get('members', []))
+        )
+        && (!resource.data.keys().hasAny(['createdBy']) || request.resource.data.createdBy == resource.data.createdBy)
+      );
+      allow delete: if isAdmin() || (
+        isAuthenticated()
+        && (
+          resource.data.get('leaderId', '') == request.auth.uid
+          || resource.data.get('createdBy', '') == request.auth.uid
+        )
+      );
     }
 
-    // Chat Messages: authenticated users can read/write where senderId matches auth.uid
+    // =========================================================================
+    // Chat Messages (/messages/{messageId})
+    // - Authenticated read; sender-bound create with non-admin role protection;
+    //   sender or Admin may update/delete their own messages without sender spoofing.
+    // =========================================================================
     match /messages/{messageId} {
       allow read, list: if isAuthenticated();
-      allow write: if isAuthenticated() && request.auth.uid == request.resource.data.senderId;
+      allow create: if isAuthenticated()
+        && request.resource.data.senderId == request.auth.uid
+        && request.resource.data.content is string
+        && request.resource.data.content.size() > 0
+        && (!request.resource.data.keys().hasAny(['senderRole']) || request.resource.data.senderRole in ['student', 'faculty', 'admin'])
+        && (request.resource.data.get('senderRole', '') != 'admin' || isAdmin());
+      allow update: if isAdmin() || (
+        isAuthenticated()
+        && resource.data.senderId == request.auth.uid
+        && request.resource.data.senderId == resource.data.senderId
+        && (!resource.data.keys().hasAny(['senderRole']) || request.resource.data.senderRole == resource.data.senderRole)
+      );
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.senderId == request.auth.uid);
     }
 
-    // Notifications
+    // =========================================================================
+    // Notifications (/notifications/{notifId})
+    // - Authenticated read; Admin-only create/delete; users may only mark read.
+    // =========================================================================
     match /notifications/{notifId} {
       allow read, list: if isAuthenticated();
-      allow write: if isAuthenticated();
+      allow create: if isAdmin()
+        && request.resource.data.title is string
+        && request.resource.data.message is string;
+      allow update: if isAdmin() || (
+        isAuthenticated()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+        && request.resource.data.read is bool
+        && (!resource.data.keys().hasAny(['recipientUid']) || resource.data.recipientUid == request.auth.uid)
+      );
+      allow delete: if isAdmin();
     }
 
-    // Activity Logs
+    // =========================================================================
+    // Activity Logs (/activityLogs/{logId})
+    // - Admin-only read/list and immutable create bound to actorUid.
+    // =========================================================================
     match /activityLogs/{logId} {
-      allow read, list: if isAuthenticated();
-      allow write: if isAuthenticated();
+      allow read, list: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.action is string
+        && request.resource.data.action.size() > 0
+        && request.resource.data.actorUid == request.auth.uid;
+      allow update, delete: if false;
     }
   }
 }

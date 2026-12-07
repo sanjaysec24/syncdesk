@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
+import { BackButton } from '../components/common/BackButton';
 import { MessageSquare, Send, Sparkles, Hash, Users, ShieldAlert } from 'lucide-react';
 
 export const ChatPage: React.FC = () => {
@@ -27,7 +28,10 @@ export const ChatPage: React.FC = () => {
     <div className="min-h-screen bg-[#f8f7fc] pb-20 md:pb-12 flex flex-col">
       <Header />
 
-      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 flex flex-col">
+      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 flex flex-col space-y-4">
+        <div className="self-start">
+          <BackButton />
+        </div>
         <div className="bg-white rounded-3xl shadow-xl border border-slate-100 flex-1 flex flex-col md:flex-row overflow-hidden min-h-[600px]">
           {/* Sidebar Channels */}
           <div className="w-full md:w-80 bg-slate-50/80 border-r border-slate-200/80 p-4 sm:p-6 flex flex-col gap-4">

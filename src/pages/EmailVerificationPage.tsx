@@ -6,7 +6,7 @@ import { sendEmailVerification } from 'firebase/auth';
 import { facultyOnboardingService } from '../services';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
-import { GlobalBackButton } from '../components/common/GlobalBackButton';
+import { BackButton } from '../components/common/BackButton';
 import { Mail, CheckCircle2, RefreshCw, ArrowRight, ShieldAlert } from 'lucide-react';
 
 export const EmailVerificationPage: React.FC = () => {
@@ -59,6 +59,7 @@ export const EmailVerificationPage: React.FC = () => {
         setError('Email is not verified yet. Please check your inbox or spam folder and click the verification link.');
         return;
       }
+      await fbUser.getIdToken(true);
 
       if (currentUser.role === 'faculty') {
         await updateUserProfile({
@@ -104,8 +105,9 @@ export const EmailVerificationPage: React.FC = () => {
   };
 
   const handleLogoutAndSwitch = async () => {
+    const roleAtSignOut = currentUser.role;
     await logout();
-    navigate(currentUser.role === 'faculty' ? '/login/faculty' : '/login');
+    navigate(roleAtSignOut === 'faculty' ? '/login/faculty' : '/', { replace: true });
   };
 
   return (
@@ -117,7 +119,7 @@ export const EmailVerificationPage: React.FC = () => {
       </header>
 
       <main className="max-w-[520px] w-full mx-auto my-auto py-8 space-y-4">
-        <GlobalBackButton fallbackPath={currentUser.role === 'faculty' ? '/login/faculty' : '/login'} />
+        <BackButton fallbackPath={currentUser.role === 'faculty' ? '/login/faculty' : '/login/student'} />
 
         <div className="bg-white rounded-[28px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 space-y-6 text-center">
           

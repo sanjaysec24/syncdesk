@@ -13,3 +13,7 @@ export { groupService } from './groupService';
 export { chatService } from './chatService';
 export { notificationService } from './notificationService';
 export { availabilityService } from './availabilityService';
+export { adminAuthService } from './adminAuthService';
+export { presenceService } from './presenceService';
+export { adminDashboardService } from './adminDashboardService';
+export { profileMediaService } from './profileMediaService';

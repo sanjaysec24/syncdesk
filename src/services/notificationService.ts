@@ -1,14 +1,20 @@
-import { collection, addDoc, getDocs, doc, updateDoc } from 'firebase/firestore';
+import {
+  collection,
+  addDoc,
+  getDocs,
+  doc,
+  updateDoc,
+  onSnapshot,
+  Unsubscribe
+} from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { NotificationItem } from '../types';
-import { MOCK_NOTIFICATIONS } from '../mock/mockData';
 
 export const notificationService = {
-  async getNotifications(uid: string): Promise<NotificationItem[]> {
+  async getNotifications(uid?: string): Promise<NotificationItem[]> {
     try {
       const snap = await getDocs(collection(db, 'notifications'));
-      const items = snap.docs.map(d => ({ id: d.id, ...d.data() } as NotificationItem));
-      return items.length > 0 ? items : MOCK_NOTIFICATIONS;
+      return snap.docs.map(d => ({ id: d.id, ...d.data() } as NotificationItem));
     } catch (err: any) {
       console.warn('[Firestore Diagnostic] getNotifications failed:', {
         path: 'notifications',
@@ -16,8 +22,25 @@ export const notificationService = {
         code: err?.code,
         message: err?.message
       });
-      return MOCK_NOTIFICATIONS;
+      return [];
     }
+  },
+
+  subscribeToNotifications(
+    onData: (items: NotificationItem[]) => void,
+    onError?: (err: Error) => void
+  ): Unsubscribe {
+    return onSnapshot(
+      collection(db, 'notifications'),
+      snapshot => {
+        const list = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as NotificationItem));
+        onData(list);
+      },
+      err => {
+        console.warn('subscribeToNotifications error:', err);
+        onError?.(err);
+      }
+    );
   },
 
   async markAsRead(notifId: string): Promise<void> {
@@ -30,6 +53,7 @@ export const notificationService = {
         code: err?.code,
         message: err?.message
       });
+      throw err;
     }
   },
 
@@ -46,6 +70,7 @@ export const notificationService = {
         code: err?.code,
         message: err?.message
       });
+      throw err;
     }
   }
 };

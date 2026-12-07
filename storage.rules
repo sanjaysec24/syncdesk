@@ -1,10 +1,46 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+    // Legacy avatar path (kept for backward compatibility)
     match /avatars/{userId} {
       allow read: if request.auth != null;
       allow write: if request.auth != null && request.auth.uid == userId;
     }
+
+    // Profile photos: authenticated workspace read, owner-only write/delete (JPEG/PNG/WebP <= 5 MB)
+    match /users/{userId}/avatar/{fileName} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource != null
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp)');
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Cover banners: authenticated workspace read, owner-only write/delete (JPEG/PNG/WebP <= 5 MB)
+    match /users/{userId}/cover/{fileName} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource != null
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp)');
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Private resumes: strictly owner-only read, write, and delete (PDF <= 5 MB)
+    match /users/{userId}/resume/{fileName} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource != null
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType == 'application/pdf';
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Existing project assets
     match /projects/{allPaths=**} {
       allow read, write: if request.auth != null;
     }

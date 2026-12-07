@@ -1,8 +1,10 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { User, Role, DayTimetable, GroupTeam, NotificationItem, ActivityLogItem, ChatMessage } from '../types';
-import { authService, userService, facultyOnboardingService } from '../services';
-import { auth } from '../lib/firebase';
-import { MOCK_USERS, MOCK_TIMETABLE, MOCK_GROUPS, MOCK_NOTIFICATIONS, MOCK_ACTIVITY_LOGS, MOCK_CHAT_MESSAGES } from '../mock/mockData';
+import { User, Role, AdminTier, DayTimetable, GroupTeam, NotificationItem, ActivityLogItem, ChatMessage } from '../types';
+import { authService, userService, facultyOnboardingService, groupService, notificationService, chatService, timetableService } from '../services';
+import { adminAuthService } from '../services/adminAuthService';
+import { presenceService } from '../services/presenceService';
+import { auth, db } from '../lib/firebase';
+import { collection, onSnapshot, addDoc, query, limit, orderBy } from 'firebase/firestore';
 
 interface UpdateProfileOptions {
   throwOnError?: boolean;
@@ -18,6 +20,7 @@ interface AppContextType {
   retryLoadProfile: () => Promise<void>;
   refreshCurrentUser: () => Promise<User | null>;
   isAuthenticated: boolean;
+  verifiedAdminTier: AdminTier | null;
   login: (username: string, pass: string, role?: Role) => Promise<User | null>;
   register: (username: string, email: string, pass: string, name: string, role: Role, extraFields?: Partial<User>) => Promise<void>;
   logout: () => Promise<void>;
@@ -37,39 +40,73 @@ interface AppContextType {
   setActiveChannel: (channel: string) => void;
 }
 
+const UNAUTHENTICATED_USER: User = {
+  id: '',
+  name: '',
+  email: '',
+  role: 'student',
+  avatar: '',
+  department: '',
+  status: 'offline',
+  timetableSubmitted: false,
+  profileCompleted: false
+};
+
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currentUser, setCurrentUser] = useState<User>(MOCK_USERS[3]);
+  const [currentUser, setCurrentUser] = useState<User>(UNAUTHENTICATED_USER);
   const [loadingAuth, setLoadingAuth] = useState<boolean>(true);
   const [authProfileError, setAuthProfileError] = useState<string | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
-  const [users] = useState<User[]>(MOCK_USERS);
-  const [timetable, setTimetable] = useState<DayTimetable>(MOCK_TIMETABLE);
-  const [groups, setGroups] = useState<GroupTeam[]>(MOCK_GROUPS);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(MOCK_NOTIFICATIONS);
-  const [activityLogs, setActivityLogs] = useState<ActivityLogItem[]>(MOCK_ACTIVITY_LOGS);
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(MOCK_CHAT_MESSAGES);
+  const [verifiedAdminTier, setVerifiedAdminTier] = useState<AdminTier | null>(null);
+
+  // Genuine Firestore states
+  const [users, setUsers] = useState<User[]>([]);
+  const [timetable, setTimetable] = useState<DayTimetable>({});
+  const [groups, setGroups] = useState<GroupTeam[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [activityLogs, setActivityLogs] = useState<ActivityLogItem[]>([]);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [activeChannel, setActiveChannel] = useState<string>('general');
 
   const hydrateFromFirebaseUid = useCallback(async (uid: string): Promise<User | null> => {
     setAuthProfileError(null);
+
+    const firebaseUser = auth.currentUser;
+    if (firebaseUser && firebaseUser.uid === uid) {
+      const adminSession = await adminAuthService.tryVerifyAdminSession(firebaseUser);
+      if (adminSession) {
+        setVerifiedAdminTier(adminSession.tier);
+        setCurrentUser(adminSession.user);
+        return adminSession.user;
+      }
+    }
+
+    setVerifiedAdminTier(null);
+
     const strictProfile = await userService.getUserProfileStrict(uid);
     if (strictProfile) {
-      if (strictProfile.role === 'faculty') {
-        const resolved = await facultyOnboardingService.syncAndResolveFacultyState(uid, strictProfile);
+      const safeProfile: User =
+        strictProfile.role === 'admin' ? { ...strictProfile, role: 'student', adminTier: undefined } : strictProfile;
+
+      if (safeProfile.role === 'faculty') {
+        const resolved = await facultyOnboardingService.syncAndResolveFacultyState(uid, safeProfile);
         setCurrentUser(resolved.user);
         return resolved.user;
       }
-      setCurrentUser(strictProfile);
-      return strictProfile;
+      setCurrentUser(safeProfile);
+      return safeProfile;
     }
 
     const fallbackProfile = await userService.getUserProfile(uid);
     if (fallbackProfile) {
-      setCurrentUser(fallbackProfile);
+      const safeFallback: User =
+        fallbackProfile.role === 'admin' ? { ...fallbackProfile, role: 'student', adminTier: undefined } : fallbackProfile;
+      setCurrentUser(safeFallback);
+      return safeFallback;
     }
-    return fallbackProfile;
+    return null;
   }, []);
 
   useEffect(() => {
@@ -82,16 +119,128 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           await hydrateFromFirebaseUid(firebaseUser.uid);
         } catch (err: any) {
           console.error('Error loading Firestore profile:', err);
+          setVerifiedAdminTier(null);
           setAuthProfileError(err?.message || 'Unable to load your saved account progress from the server.');
         }
       } else {
         setIsAuthenticated(false);
+        setVerifiedAdminTier(null);
+        setCurrentUser(UNAUTHENTICATED_USER);
+        setGroups([]);
+        setNotifications([]);
+        setActivityLogs([]);
+        setChatMessages([]);
+        setUsers([]);
       }
       setLoadingAuth(false);
     });
 
     return () => unsubscribe();
   }, [hydrateFromFirebaseUid]);
+
+  // Active-user presence heartbeat (5-minute server-readable window keyed by authenticated UID)
+  useEffect(() => {
+    const activeUid = auth.currentUser?.uid;
+    if (!isAuthenticated || !activeUid || !currentUser?.role) return;
+    return presenceService.startHeartbeat(activeUid, currentUser.role);
+  }, [isAuthenticated, currentUser?.id, currentUser?.role]);
+
+  // Real-time Groups subscription
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const unsub = groupService.subscribeToGroups(
+      list => setGroups(list),
+      err => console.warn('Real-time groups subscription warning:', err)
+    );
+    return () => unsub();
+  }, [isAuthenticated]);
+
+  // Real-time Notifications subscription
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const unsub = notificationService.subscribeToNotifications(
+      list => setNotifications(list),
+      err => console.warn('Real-time notifications subscription warning:', err)
+    );
+    return () => unsub();
+  }, [isAuthenticated]);
+
+  // Real-time Chat Messages subscription for activeChannel
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const unsub = chatService.subscribeToMessages(
+      activeChannel,
+      msgs => setChatMessages(msgs),
+      err => console.warn('Real-time chat messages subscription warning:', err)
+    );
+    return () => unsub();
+  }, [isAuthenticated, activeChannel]);
+
+  // Real-time Activity Logs subscription
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const unsub = onSnapshot(
+      collection(db, 'activityLogs'),
+      snapshot => {
+        const list = snapshot.docs.map(d => {
+          const data = d.data();
+          return {
+            id: d.id,
+            userName: data.userName || 'Member',
+            userAvatar: data.userAvatar || '',
+            action: data.action || 'Activity',
+            target: data.target || '',
+            timestamp: data.timestamp || new Date().toISOString(),
+            category: data.category || 'admin'
+          } as ActivityLogItem;
+        }).sort((a, b) => Date.parse(b.timestamp || '') - Date.parse(a.timestamp || ''));
+        setActivityLogs(list);
+      },
+      err => {
+        console.warn('Real-time activity logs subscription warning:', err);
+      }
+    );
+    return () => unsub();
+  }, [isAuthenticated]);
+
+  // Load user's genuine timetable
+  useEffect(() => {
+    if (!currentUser.id || !isAuthenticated) return;
+    let active = true;
+    timetableService.getTimetable(currentUser.id).then(t => {
+      if (active && t) {
+        setTimetable(t);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [currentUser.id, isAuthenticated]);
+
+  // Load genuine users list
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setUsers([]);
+      return;
+    }
+    if (verifiedAdminTier) {
+      const unsub = onSnapshot(
+        collection(db, 'users'),
+        snapshot => {
+          const list = snapshot.docs.map(d => ({ ...d.data(), id: d.id } as User));
+          setUsers(list);
+        },
+        err => {
+          console.warn('Admin users list subscription warning:', err);
+        }
+      );
+      return () => unsub();
+    } else {
+      if (currentUser.id) {
+        setUsers([currentUser]);
+      }
+    }
+  }, [isAuthenticated, verifiedAdminTier, currentUser.id]);
 
   const retryLoadProfile = async () => {
     const uid = auth.currentUser?.uid;
@@ -118,14 +267,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const switchRole = (role: Role) => {
-    const targetUser = users.find(u => u.role === role) || users[0];
-    setCurrentUser(targetUser);
+    setVerifiedAdminTier(null);
+    const targetUser = users.find(u => u.role === role);
+    if (targetUser) {
+      setCurrentUser(targetUser);
+    }
   };
 
   const login = async (username: string, pass: string, role?: Role): Promise<User | null> => {
     setAuthProfileError(null);
     const user = await authService.loginWithUsername(username, pass, role);
     if (user) {
+      if (user.role === 'admin' && user.adminTier) {
+        setVerifiedAdminTier(user.adminTier);
+      } else {
+        setVerifiedAdminTier(null);
+      }
       setCurrentUser(user);
       setIsAuthenticated(true);
     }
@@ -134,59 +291,86 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const register = async (username: string, email: string, pass: string, name: string, role: Role, extraFields?: Partial<User>) => {
     setAuthProfileError(null);
+    setVerifiedAdminTier(null);
     const newUser = await authService.registerUser(username, email, pass, { name, role, ...extraFields });
     setCurrentUser(newUser);
     setIsAuthenticated(true);
   };
 
   const logout = async () => {
+    const activeUid = auth.currentUser?.uid;
+    if (activeUid) {
+      try {
+        await presenceService.markOffline(activeUid);
+      } catch (err) {
+        console.warn('Unable to mark presence offline during sign out:', err);
+      }
+    }
     await authService.logout();
     setAuthProfileError(null);
+    setVerifiedAdminTier(null);
     setIsAuthenticated(false);
-    setCurrentUser(MOCK_USERS[3]);
+    setCurrentUser(UNAUTHENTICATED_USER);
+    setActiveChannel('general');
+    setTimetable({});
+    setGroups([]);
+    setNotifications([]);
+    setActivityLogs([]);
+    setChatMessages([]);
+    setUsers([]);
   };
 
   const updateTimetable = (newTimetable: DayTimetable) => {
     setTimetable(newTimetable);
-    addActivityLog('Updated master timetable for', 'Saveetha Engineering College', 'timetable');
+    if (currentUser.id) {
+      timetableService.saveTimetable(currentUser.id, newTimetable).catch(err => {
+        console.warn('Error saving timetable:', err);
+      });
+    }
+    addActivityLog('Updated timetable schedule', 'Sync Desk Timetable', 'timetable');
   };
 
   const addGroup = (group: GroupTeam) => {
-    setGroups([group, ...groups]);
+    setGroups(prev => [group, ...prev.filter(g => g.id !== group.id)]);
     addActivityLog('Created new team / group', group.name, 'group');
   };
 
   const markNotificationAsRead = (id: string) => {
-    setNotifications(notifications.map(n => n.id === id ? { ...n, read: true } : n));
+    setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
+    notificationService.markAsRead(id).catch(err => {
+      console.warn('Error marking notification as read:', err);
+    });
   };
 
   const addActivityLog = (action: string, target: string, category: ActivityLogItem['category']) => {
-    if (!currentUser) return;
-    const newLog: ActivityLogItem = {
-      id: `log-${Date.now()}`,
-      userName: currentUser.name,
-      userAvatar: currentUser.avatar,
+    if (!currentUser || !currentUser.id) return;
+    const logDoc = {
+      actorUid: currentUser.id,
+      userName: currentUser.name || 'Member',
+      userAvatar: currentUser.avatar || '',
       action,
       target,
-      timestamp: 'Just now',
-      category
+      timestamp: new Date().toISOString(),
+      category,
+      createdAt: new Date().toISOString()
     };
-    setActivityLogs([newLog, ...activityLogs]);
+    addDoc(collection(db, 'activityLogs'), logDoc).catch(err => {
+      console.warn('Error writing activity log:', err);
+    });
   };
 
   const sendChatMessage = (content: string, channelId = activeChannel) => {
-    if (!currentUser) return;
-    const newMsg: ChatMessage = {
-      id: `msg-${Date.now()}`,
+    if (!currentUser || !currentUser.id || !content.trim()) return;
+    chatService.sendMessage({
       senderId: currentUser.id,
-      senderName: currentUser.name,
-      senderAvatar: currentUser.avatar,
-      senderRole: currentUser.role,
-      content,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      senderName: currentUser.name || 'Anonymous',
+      senderAvatar: currentUser.avatar || '',
+      senderRole: currentUser.role || 'student',
+      content: content.trim(),
       channelId
-    };
-    setChatMessages([...chatMessages, newMsg]);
+    }).catch(err => {
+      console.warn('Error sending chat message:', err);
+    });
   };
 
   const updateUserProfile = async (updatedFields: Partial<User>, options?: UpdateProfileOptions) => {
@@ -234,6 +418,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         retryLoadProfile,
         refreshCurrentUser,
         isAuthenticated,
+        verifiedAdminTier,
         login,
         register,
         logout,
