@@ -532,8 +532,8 @@ service cloud.firestore {
     // - Admin-only read/list and immutable create bound to actorUid.
     // =========================================================================
     match /activityLogs/{logId} {
-      allow read, list: if isAdmin();
-      allow create: if isAdmin()
+      allow read, list: if isAuthenticated();
+      allow create: if isAuthenticated()
         && request.resource.data.action is string
         && request.resource.data.action.size() > 0
         && request.resource.data.actorUid == request.auth.uid;
