@@ -402,13 +402,13 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
                 type="text"
                 value={avatar}
                 onChange={e => setAvatar(e.target.value)}
-                placeholder="Optional image URL (https://... or /idea.png)"
+                placeholder="Optional image URL (https://... or /il.png)"
                 className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
               />
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setAvatar('/idea.png')}
+                  onClick={() => setAvatar('/il.png')}
                   className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
                 >
                   IDEA Logo

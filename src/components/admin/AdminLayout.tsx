@@ -18,7 +18,6 @@ import {
 import { useApp } from '../../context/AppContext';
 import { adminDashboardService } from '../../services';
 import { NotificationItem } from '../../types';
-import { InstitutionalLogos } from '../branding/InstitutionalLogos';
 import { BackButton } from '../common/BackButton';
 
 interface AdminLayoutProps {
@@ -150,8 +149,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ title, subtitle, child
       {/* Desktop Fixed Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-white border-r border-slate-200/80 z-30">
         <div className="px-5 py-4 border-b border-slate-100">
-          <Link to="/admin/dashboard" className="block">
-            <InstitutionalLogos compact />
+          <Link to="/admin/dashboard" className="block" aria-label="Sync Desk Admin Home">
+            <img src="/sd.png" alt="Sync Desk" className="h-7 w-auto object-contain" />
           </Link>
           <div className="mt-3 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>Admin Control</span>
@@ -191,8 +190,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ title, subtitle, child
           />
           <aside className="relative w-72 max-w-[85vw] bg-white h-full border-r border-slate-200 shadow-xl flex flex-col z-10">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
-              <Link to="/admin/dashboard" onClick={() => setMobileDrawerOpen(false)}>
-                <InstitutionalLogos compact />
+              <Link to="/admin/dashboard" onClick={() => setMobileDrawerOpen(false)} aria-label="Sync Desk Admin Home">
+                <img src="/sd.png" alt="Sync Desk" className="h-7 w-auto object-contain" />
               </Link>
               <button
                 type="button"

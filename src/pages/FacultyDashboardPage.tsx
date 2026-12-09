@@ -11,11 +11,11 @@ import { FacultyTimetableRecord, GroupTeam } from '../types';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
+import { WorkspaceIntro } from '../components/common/WorkspaceIntro';
 import {
   AlertTriangle,
   ArrowRight,
   Building2,
-  Calendar,
   CheckCircle2,
   Clock,
   Compass,
@@ -341,94 +341,13 @@ export const FacultyDashboardPage: React.FC = () => {
       <Header onMyDesksClick={scrollToMyDesks} />
 
       {/* Main Content */}
-      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 space-y-8 relative z-10">
-        {/* Welcome Banner */}
-        <section className="bg-gradient-to-br from-[#14264B] via-[#1B3365] to-[#2563EB] rounded-3xl p-6 sm:p-8 text-white shadow-lg shadow-blue-950/15">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-            <div className="space-y-2.5 max-w-2xl">
-              <p className="text-xs font-semibold text-blue-100">
-                {currentUser.department || 'Faculty Workspace'}
-                {currentUser.employeeId ? ` · Faculty ID ${currentUser.employeeId}` : ''}
-              </p>
-              <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight [text-wrap:balance]">
-                Faculty Command Center
-              </h1>
-              <p className="text-base sm:text-lg font-semibold text-white/95">
-                Welcome back, {currentUser.name}
-              </p>
-              <p className="text-xs sm:text-sm text-blue-100/90 leading-relaxed max-w-xl">
-                Manage your desks, explore academic workspaces, and stay connected with your campus community.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={scrollToOtherDesks}
-                className="px-5 py-3 rounded-xl bg-white text-[#14264B] hover:bg-blue-50 font-bold text-xs sm:text-sm transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Compass className="w-4 h-4 text-[#2563EB]" />
-                <span>Discover Desks</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/faculty/timetable')}
-                className="px-5 py-3 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 font-bold text-xs sm:text-sm transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Calendar className="w-4 h-4" />
-                <span>Timetable Schedule</span>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* Overview Summary Strip */}
-        <section aria-label="Command Center Overview" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 space-y-1.5">
-            <span className="text-xs font-semibold text-slate-500">My Desks</span>
-            <div className="text-2xl sm:text-3xl font-extrabold text-[#14264B] tabular-nums">
-              {loadingDashboard ? '—' : myDesks.length}
-            </div>
-            <p className="text-xs text-slate-500">Active joined workspaces</p>
-          </div>
-
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 space-y-1.5">
-            <span className="text-xs font-semibold text-slate-500">Available Desks</span>
-            <div className="text-2xl sm:text-3xl font-extrabold text-[#2563EB] tabular-nums">
-              {loadingDashboard ? '—' : otherDesks.length}
-            </div>
-            <p className="text-xs text-slate-500">Other active official desks</p>
-          </div>
-
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 space-y-1.5">
-            <span className="text-xs font-semibold text-slate-500">Pending Requests</span>
-            <div className="text-2xl sm:text-3xl font-extrabold text-amber-700 tabular-nums">
-              {loadingDashboard ? '—' : activeOtherPendingCount}
-            </div>
-            <p className="text-xs text-slate-500">Awaiting admin approval</p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => navigate('/faculty/timetable')}
-            className="bg-white hover:border-blue-300 rounded-2xl p-5 border border-slate-200/80 text-left transition-colors space-y-1.5 cursor-pointer"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-500">Weekly Teaching Schedule</span>
-              <ArrowRight className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
-            </div>
-            <div className="text-2xl sm:text-3xl font-extrabold text-[#14264B] tabular-nums">
-              {loadingTimetable ? '—' : scheduledPeriodCount}
-            </div>
-            <p className="text-xs text-slate-500">
-              {loadingTimetable
-                ? 'Loading schedule...'
-                : timetableRecord?.status === 'FINALIZED'
-                ? 'Finalized teaching periods'
-                : 'Periods scheduled'}
-            </p>
-          </button>
-        </section>
+      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-9 relative z-10">
+        {/* Workspace Introduction */}
+        <WorkspaceIntro
+          title="Faculty Workspace"
+          userName={currentUser.name || auth.currentUser?.displayName || ''}
+          subtitle="Your academic workspace to manage desks, teaching schedules, and campus collaboration."
+        />
 
         {/* Feedback / Error Banners */}
         {syncError && (
@@ -567,7 +486,55 @@ export const FacultyDashboardPage: React.FC = () => {
           )}
         </section>
 
-        {/* SECTION 2 — OTHER DESKS */}
+        {/* SECTION 2 — OVERVIEW SUMMARY STRIP */}
+        <section aria-label="Faculty Overview" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 space-y-1.5">
+            <span className="text-xs font-semibold text-slate-500">My Desks</span>
+            <div className="text-2xl sm:text-3xl font-extrabold text-[#14264B] tabular-nums">
+              {loadingDashboard ? '—' : myDesks.length}
+            </div>
+            <p className="text-xs text-slate-500">Active joined workspaces</p>
+          </div>
+
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 space-y-1.5">
+            <span className="text-xs font-semibold text-slate-500">Available Desks</span>
+            <div className="text-2xl sm:text-3xl font-extrabold text-[#2563EB] tabular-nums">
+              {loadingDashboard ? '—' : otherDesks.length}
+            </div>
+            <p className="text-xs text-slate-500">Other active official desks</p>
+          </div>
+
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 space-y-1.5">
+            <span className="text-xs font-semibold text-slate-500">Pending Requests</span>
+            <div className="text-2xl sm:text-3xl font-extrabold text-amber-700 tabular-nums">
+              {loadingDashboard ? '—' : activeOtherPendingCount}
+            </div>
+            <p className="text-xs text-slate-500">Awaiting admin approval</p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigate('/faculty/timetable')}
+            className="bg-white hover:border-blue-300 rounded-2xl p-5 border border-slate-200/80 text-left transition-colors space-y-1.5 cursor-pointer"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-500">Weekly Teaching Schedule</span>
+              <ArrowRight className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
+            </div>
+            <div className="text-2xl sm:text-3xl font-extrabold text-[#14264B] tabular-nums">
+              {loadingTimetable ? '—' : scheduledPeriodCount}
+            </div>
+            <p className="text-xs text-slate-500">
+              {loadingTimetable
+                ? 'Loading schedule...'
+                : timetableRecord?.status === 'FINALIZED'
+                ? 'Finalized teaching periods'
+                : 'Periods scheduled'}
+            </p>
+          </button>
+        </section>
+
+        {/* SECTION 3 — AVAILABLE DESKS */}
         <section
           id="other-desks-section"
           ref={otherDesksSectionRef}
@@ -577,7 +544,7 @@ export const FacultyDashboardPage: React.FC = () => {
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div>
               <h2 id="other-desks-heading" className="text-xl sm:text-2xl font-extrabold text-[#14264B] tracking-tight">
-                Other Desks
+                Available Desks
               </h2>
               <p className="text-xs sm:text-sm text-slate-500">
                 Official campus desks published by administrators that you have not yet joined.

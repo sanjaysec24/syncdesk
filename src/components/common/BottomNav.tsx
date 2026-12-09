@@ -60,7 +60,7 @@ export const BottomNav: React.FC = () => {
   return (
     <nav
       aria-label="Mobile navigation"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200/80 px-2 py-1.5 shadow-[0_-1px_4px_rgba(15,23,42,0.04)] flex items-center justify-around gap-1"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200/80 px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[0_-1px_4px_rgba(15,23,42,0.04)] grid grid-cols-4 gap-1"
     >
       {bottomNavItems.map(item => {
         const active = resolvedActiveId === item.id;
@@ -80,14 +80,14 @@ export const BottomNav: React.FC = () => {
               }
             }}
             aria-current={active ? 'page' : undefined}
-            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 px-2.5 rounded-lg transition-colors min-w-[64px] cursor-pointer ${
+            className={`w-full flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl transition-colors cursor-pointer ${
               active
                 ? 'bg-[#EFF6FF] text-[#2563EB] font-semibold'
                 : 'bg-transparent text-slate-500 hover:text-[#14264B] font-medium'
             }`}
           >
             {renderBottomIcon(item.icon, active)}
-            <span className="text-[11px] leading-tight tracking-tight whitespace-nowrap">
+            <span className="text-[11px] leading-tight tracking-tight whitespace-nowrap truncate max-w-full">
               {item.mobileLabel}
             </span>
           </NavLink>

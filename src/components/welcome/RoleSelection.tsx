@@ -22,14 +22,7 @@ export const RoleSelection: React.FC<RoleSelectionProps> = ({ compact = false })
         Choose how you're joining
       </h2>
 
-      <div className={`grid ${compact ? 'grid-cols-1 gap-3' : 'grid-cols-1 md:grid-cols-3 gap-5'}`}>
-        <RoleCard
-          role="admin"
-          title="Admin"
-          description="Create and manage desks, teams and timetables."
-          onClick={() => handleRoleSelect('admin')}
-          compact={compact}
-        />
+      <div className={`grid ${compact ? 'grid-cols-1 gap-3' : 'grid-cols-1 md:grid-cols-3 gap-5 items-stretch'}`}>
         <RoleCard
           role="student"
           title="Student"
@@ -42,6 +35,13 @@ export const RoleSelection: React.FC<RoleSelectionProps> = ({ compact = false })
           title="Faculty"
           description="Join a desk and submit your timetable."
           onClick={() => handleRoleSelect('faculty')}
+          compact={compact}
+        />
+        <RoleCard
+          role="admin"
+          title="Admin"
+          description="Create and manage desks, teams and timetables."
+          onClick={() => handleRoleSelect('admin')}
           compact={compact}
         />
       </div>

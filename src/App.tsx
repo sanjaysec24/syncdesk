@@ -10,7 +10,6 @@ import { NavigationHistoryProvider } from './context/NavigationHistoryContext';
 import { FacultyOnboardingStep, Role } from './types';
 import { auth } from './lib/firebase';
 import { resolveFacultyOnboardingStep, getRouteForFacultyStep } from './services';
-import { InstitutionalLogos } from './components/branding/InstitutionalLogos';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 
 import { WelcomePage } from './pages/WelcomePage';

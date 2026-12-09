@@ -104,129 +104,224 @@ const LiveAvailabilityCard: React.FC<LiveAvailabilityCardProps> = ({
   const isViewerFree = viewerLiveStatus === 'free';
 
   return (
-    <div className="bg-white rounded-[22px] p-5 sm:p-6 border border-slate-200/80 shadow-2xs space-y-5">
-      {/* Header Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
-            <Activity className="w-4 h-4" />
-          </div>
-          <div>
-            <h3 className="font-black text-slate-900 text-sm">LIVE AVAILABILITY</h3>
-            <p className="text-xs text-slate-500 font-semibold">
-              {activeView.toUpperCase()} View • {viewRecords.length}{' '}
-              {viewRecords.length === 1 ? 'Member' : 'Members'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {viewerRecord?.user && (
-            <div className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-xl p-1 text-[11px] font-bold">
-              <span className="text-slate-500 px-1.5">My Status:</span>
-              <button
-                type="button"
-                disabled={updatingOwnStatus}
-                onClick={() => onToggleOwnStatus('free')}
-                className={`px-2 py-0.5 rounded-lg transition-colors cursor-pointer disabled:opacity-60 ${
-                  isViewerFree
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-slate-600 hover:bg-slate-200/70'
-                }`}
-              >
-                Free
-              </button>
-              <button
-                type="button"
-                disabled={updatingOwnStatus}
-                onClick={() => onToggleOwnStatus('busy')}
-                className={`px-2 py-0.5 rounded-lg transition-colors cursor-pointer disabled:opacity-60 ${
-                  !isViewerFree
-                    ? 'bg-rose-600 text-white'
-                    : 'text-slate-600 hover:bg-slate-200/70'
-                }`}
-              >
-                Busy
-              </button>
+    <div
+      className={`bg-white rounded-[22px] border border-slate-200/80 shadow-2xs ${
+        variant === 'mobile' ? 'p-3 min-[375px]:p-4 space-y-3.5' : 'p-5 sm:p-6 space-y-5'
+      }`}
+    >
+      {variant === 'mobile' ? (
+        <>
+          {/* Mobile Availability Header + Free/Busy Summary Cards */}
+          <div className="flex flex-wrap min-[360px]:flex-nowrap items-start justify-between gap-2 pb-3 border-b border-slate-100">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-full bg-[#EBF7EE] text-[#16A34A] flex items-center justify-center shrink-0">
+                <Activity className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-extrabold text-[#101B43] text-sm min-[375px]:text-[15px] leading-tight">
+                  Live Availability
+                </h3>
+                <p className="text-[10.5px] min-[375px]:text-[11px] text-slate-500 font-medium leading-snug mt-0.5">
+                  Desk member availability by timetable slots
+                </p>
+              </div>
             </div>
-          )}
 
-          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 text-xs font-bold">
-            <Clock className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-            <span>{currentPeriodInfo.formattedDateTime}</span>
-          </div>
-        </div>
-      </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="bg-[#EBF7EE] border border-emerald-200/70 rounded-xl px-2.5 py-1.5 min-w-[62px] min-[375px]:min-w-[68px]">
+                <div className="text-[9.5px] font-bold text-[#15803D] leading-tight whitespace-nowrap">
+                  Free Now
+                </div>
+                <div className="flex items-center justify-between gap-1.5 mt-0.5">
+                  <span className="text-base min-[375px]:text-lg font-black text-[#16803D] leading-none tabular-nums">
+                    {loading ? '—' : hasEvaluatedLiveData ? currentLiveSummary.freeCount : '—'}
+                  </span>
+                  <Users className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
+                </div>
+              </div>
 
-      {/* Live Summary Strip */}
-      <div className={`grid gap-3 ${variant === 'mobile' ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-3'}`}>
-        <div className="bg-[#EBF7EE] rounded-2xl p-4 border border-emerald-200/60 flex items-center justify-between">
-          <div>
-            <span className="text-xs font-extrabold text-emerald-800 uppercase tracking-wider">
-              Free Now
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-black text-[#16803D] mt-0.5 tabular-nums">
-              {loading ? '—' : hasEvaluatedLiveData ? currentLiveSummary.freeCount : '—'}
-            </h2>
+              <div className="bg-[#FDF2F2] border border-rose-200/70 rounded-xl px-2.5 py-1.5 min-w-[62px] min-[375px]:min-w-[68px]">
+                <div className="text-[9.5px] font-bold text-[#D92D35] leading-tight whitespace-nowrap">
+                  Busy Now
+                </div>
+                <div className="flex items-center justify-between gap-1.5 mt-0.5">
+                  <span className="text-base min-[375px]:text-lg font-black text-[#D92D35] leading-none tabular-nums">
+                    {loading ? '—' : hasEvaluatedLiveData ? currentLiveSummary.busyCount : '—'}
+                  </span>
+                  <Users className="w-3.5 h-3.5 text-[#EF4444] shrink-0" />
+                </div>
+              </div>
+            </div>
           </div>
-          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white/80 text-[#16803D] flex items-center justify-center shadow-xs shrink-0">
-            <Users className="w-5 h-5 sm:w-6 sm:h-6" />
-          </div>
-        </div>
 
-        <div className="bg-[#FDF2F2] rounded-2xl p-4 border border-rose-200/60 flex items-center justify-between">
-          <div>
-            <span className="text-xs font-extrabold text-rose-800 uppercase tracking-wider">
-              Busy Now
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-black text-[#D92D35] mt-0.5 tabular-nums">
-              {loading ? '—' : hasEvaluatedLiveData ? currentLiveSummary.busyCount : '—'}
-            </h2>
-          </div>
-          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white/80 text-[#D92D35] flex items-center justify-center shadow-xs shrink-0">
-            <Users className="w-5 h-5 sm:w-6 sm:h-6" />
-          </div>
-        </div>
+          {/* Mobile My Status & Current Date/Time Compact Row */}
+          <div className="flex flex-wrap min-[375px]:flex-nowrap items-center justify-between gap-1.5 min-[375px]:gap-2">
+            {viewerRecord?.user ? (
+              <div className="inline-flex items-center gap-1 bg-slate-50/90 border border-slate-200/80 rounded-full px-2 py-1 text-[10px] min-[375px]:text-[10.5px] font-bold shrink-0">
+                <span className="text-slate-600 pl-0.5 pr-0.5 whitespace-nowrap">My Status:</span>
+                <button
+                  type="button"
+                  disabled={updatingOwnStatus}
+                  onClick={() => onToggleOwnStatus('free')}
+                  className={`px-2 py-0.5 rounded-full transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+                    isViewerFree
+                      ? 'bg-[#16A34A] text-white shadow-2xs'
+                      : 'bg-white text-slate-600 border border-slate-200/90 hover:bg-slate-100'
+                  }`}
+                >
+                  Free
+                </button>
+                <button
+                  type="button"
+                  disabled={updatingOwnStatus}
+                  onClick={() => onToggleOwnStatus('busy')}
+                  className={`px-2 py-0.5 rounded-full transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+                    !isViewerFree
+                      ? 'bg-[#DC2626] text-white shadow-2xs'
+                      : 'bg-white text-slate-600 border border-slate-200/90 hover:bg-slate-100'
+                  }`}
+                >
+                  Busy
+                </button>
+              </div>
+            ) : (
+              <div />
+            )}
 
-        <div
-          className={`rounded-2xl p-4 border flex items-center justify-between ${
-            variant === 'mobile' ? 'col-span-2' : ''
-          } ${
-            currentPeriodInfo.currentSlot
-              ? 'bg-[#FEF9EC] border-amber-200/80'
-              : 'bg-slate-50 border-slate-200/80'
-          }`}
-        >
-          <div>
-            <span
-              className={`text-xs font-extrabold uppercase tracking-wider ${
-                currentPeriodInfo.currentSlot ? 'text-amber-800' : 'text-slate-500'
+            {viewerRecord?.user && (
+              <div className="hidden min-[375px]:block w-px h-5 bg-slate-200 shrink-0" aria-hidden="true" />
+            )}
+
+            <div className="inline-flex items-center gap-1 px-2 min-[390px]:px-2.5 py-1 rounded-full bg-slate-50/90 border border-slate-200/80 text-slate-700 text-[9.5px] min-[412px]:text-[10.5px] font-semibold min-w-0 max-w-full">
+              <Clock className="w-3 h-3 min-[390px]:w-3.5 min-[390px]:h-3.5 text-[#2563EB] shrink-0" />
+              <span className="truncate whitespace-nowrap">{currentPeriodInfo.formattedDateTime}</span>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          {/* Desktop Header Row (Untouched) */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
+                <Activity className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="font-black text-slate-900 text-sm">LIVE AVAILABILITY</h3>
+                <p className="text-xs text-slate-500 font-semibold">
+                  {activeView.toUpperCase()} View • {viewRecords.length}{' '}
+                  {viewRecords.length === 1 ? 'Member' : 'Members'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {viewerRecord?.user && (
+                <div className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-xl p-1 text-[11px] font-bold">
+                  <span className="text-slate-500 px-1.5">My Status:</span>
+                  <button
+                    type="button"
+                    disabled={updatingOwnStatus}
+                    onClick={() => onToggleOwnStatus('free')}
+                    className={`px-2 py-0.5 rounded-lg transition-colors cursor-pointer disabled:opacity-60 ${
+                      isViewerFree
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-600 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    Free
+                  </button>
+                  <button
+                    type="button"
+                    disabled={updatingOwnStatus}
+                    onClick={() => onToggleOwnStatus('busy')}
+                    className={`px-2 py-0.5 rounded-lg transition-colors cursor-pointer disabled:opacity-60 ${
+                      !isViewerFree
+                        ? 'bg-rose-600 text-white'
+                        : 'text-slate-600 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    Busy
+                  </button>
+                </div>
+              )}
+
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 text-xs font-bold">
+                <Clock className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span>{currentPeriodInfo.formattedDateTime}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Desktop Live Summary Strip (Untouched) */}
+          <div className="grid gap-3 grid-cols-1 sm:grid-cols-3">
+            <div className="bg-[#EBF7EE] rounded-2xl p-4 border border-emerald-200/60 flex items-center justify-between">
+              <div>
+                <span className="text-xs font-extrabold text-emerald-800 uppercase tracking-wider">
+                  Free Now
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-black text-[#16803D] mt-0.5 tabular-nums">
+                  {loading ? '—' : hasEvaluatedLiveData ? currentLiveSummary.freeCount : '—'}
+                </h2>
+              </div>
+              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white/80 text-[#16803D] flex items-center justify-center shadow-xs shrink-0">
+                <Users className="w-5 h-5 sm:w-6 sm:h-6" />
+              </div>
+            </div>
+
+            <div className="bg-[#FDF2F2] rounded-2xl p-4 border border-rose-200/60 flex items-center justify-between">
+              <div>
+                <span className="text-xs font-extrabold text-rose-800 uppercase tracking-wider">
+                  Busy Now
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-black text-[#D92D35] mt-0.5 tabular-nums">
+                  {loading ? '—' : hasEvaluatedLiveData ? currentLiveSummary.busyCount : '—'}
+                </h2>
+              </div>
+              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white/80 text-[#D92D35] flex items-center justify-center shadow-xs shrink-0">
+                <Users className="w-5 h-5 sm:w-6 sm:h-6" />
+              </div>
+            </div>
+
+            <div
+              className={`rounded-2xl p-4 border flex items-center justify-between ${
+                currentPeriodInfo.currentSlot
+                  ? 'bg-[#FEF9EC] border-amber-200/80'
+                  : 'bg-slate-50 border-slate-200/80'
               }`}
             >
-              Current Period
-            </span>
-            {currentPeriodInfo.currentSlot ? (
-              <>
-                <h4 className="text-sm font-black text-amber-900 mt-1">
-                  {currentPeriodInfo.currentSlot.id} • {currentPeriodInfo.currentSlot.timeRange}
-                </h4>
-                <p className="text-[11px] font-semibold text-amber-700 mt-0.5">
-                  {currentPeriodInfo.currentDay} • Active Now
-                </p>
-              </>
-            ) : (
-              <>
-                <h4 className="text-sm font-black text-slate-800 mt-1">
-                  {currentPeriodInfo.noActiveMessage}
-                </h4>
-                <p className="text-[11px] font-medium text-slate-500 mt-0.5">
-                  Outside scheduled timetable hours
-                </p>
-              </>
-            )}
+              <div>
+                <span
+                  className={`text-xs font-extrabold uppercase tracking-wider ${
+                    currentPeriodInfo.currentSlot ? 'text-amber-800' : 'text-slate-500'
+                  }`}
+                >
+                  Current Period
+                </span>
+                {currentPeriodInfo.currentSlot ? (
+                  <>
+                    <h4 className="text-sm font-black text-amber-900 mt-1">
+                      {currentPeriodInfo.currentSlot.id} • {currentPeriodInfo.currentSlot.timeRange}
+                    </h4>
+                    <p className="text-[11px] font-semibold text-amber-700 mt-0.5">
+                      {currentPeriodInfo.currentDay} • Active Now
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h4 className="text-sm font-black text-slate-800 mt-1">
+                      {currentPeriodInfo.noActiveMessage}
+                    </h4>
+                    <p className="text-[11px] font-medium text-slate-500 mt-0.5">
+                      Outside scheduled timetable hours
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
+        </>
+      )}
 
       {/* Availability States (Loading / Error / Empty / Unavailable / 6x4 Grid) */}
       {loading ? (
@@ -282,6 +377,132 @@ const LiveAvailabilityCard: React.FC<LiveAvailabilityCardProps> = ({
             <span>Reload Availability</span>
           </button>
         </div>
+      ) : variant === 'mobile' ? (
+        <div className="space-y-1.5">
+          {currentLiveSummary.unavailableCount > 0 && (
+            <div className="flex items-center justify-end text-[10.5px] font-bold text-amber-700 px-0.5">
+              <span>{currentLiveSummary.unavailableCount} member(s) unavailable</span>
+            </div>
+          )}
+
+          <div className="rounded-2xl border border-slate-200/80 overflow-hidden bg-white">
+            <table className="w-full table-fixed border-collapse text-center">
+              <colgroup>
+                <col className="w-[26%] min-[375px]:w-[25%]" />
+                <col />
+                <col />
+                <col />
+                <col />
+              </colgroup>
+              <thead>
+                <tr className="bg-slate-50/80 border-b border-slate-200/80">
+                  <th className="py-2.5 px-2 min-[375px]:px-2.5 text-left font-bold text-[10px] min-[375px]:text-[11px] text-[#14264B] border-r border-slate-200/70 align-middle">
+                    Day
+                  </th>
+                  {TIMETABLE_SLOTS.map(slot => {
+                    const isActiveSlot = currentPeriodInfo.currentSlot?.id === slot.id;
+                    const [startTime, endTime] = slot.timeRange.split(/\s*–\s*/);
+                    return (
+                      <th
+                        key={slot.id}
+                        className={`py-2 px-0.5 min-[375px]:px-1 border-r last:border-r-0 border-slate-200/70 align-middle ${
+                          isActiveSlot ? 'bg-amber-50/70' : ''
+                        }`}
+                      >
+                        <div className="font-bold text-[8.5px] min-[360px]:text-[9.5px] min-[390px]:text-[10px] leading-[1.25] text-[#14264B]">
+                          <span className="block whitespace-nowrap">{startTime} –</span>
+                          <span className="block whitespace-nowrap">{endTime}</span>
+                        </div>
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200/70">
+                {TIMETABLE_DAYS.map(day => {
+                  const isToday = currentPeriodInfo.currentDay === day;
+
+                  return (
+                    <tr key={day} className={isToday ? 'bg-[#EFF5FF]/55' : 'bg-white'}>
+                      <td
+                        className={`py-2 px-1.5 min-[375px]:px-2 text-left border-r border-slate-200/70 align-middle ${
+                          isToday
+                            ? 'bg-[#E8F0FE] text-[#14264B] border-l-[3.5px] border-l-[#2563EB]'
+                            : 'bg-white text-slate-800'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center gap-1 min-w-0">
+                          <span className="font-bold text-[10px] min-[360px]:text-[10.5px] min-[390px]:text-[11px] leading-tight">
+                            {day}
+                          </span>
+                          {isToday && (
+                            <span className="px-1.5 py-[1px] rounded-full bg-[#1D63ED] text-white text-[7.5px] min-[390px]:text-[8px] font-extrabold uppercase tracking-wide leading-tight shrink-0">
+                              TODAY
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      {TIMETABLE_SLOTS.map(slot => {
+                        const summary = slotMatrix[`${day}_${slot.id}`];
+                        const isCurrentCell =
+                          isToday && currentPeriodInfo.currentSlot?.id === slot.id;
+                        const cellUnavailable = !summary || summary.evaluatedCount === 0;
+
+                        return (
+                          <td
+                            key={slot.id}
+                            className={`p-0.5 min-[360px]:p-1 border-r last:border-r-0 border-slate-200/70 align-middle ${
+                              isCurrentCell ? 'bg-amber-50/70' : ''
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onSelectSlot(day, slot)}
+                              aria-label={`${day} ${slot.timeRange}: ${
+                                cellUnavailable
+                                  ? 'Unavailable'
+                                  : `${summary.freeCount} free, ${summary.busyCount} busy`
+                              }`}
+                              className={`w-full min-h-[42px] py-1 px-0.5 rounded-lg flex flex-col justify-center gap-1 transition-colors cursor-pointer active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+                                isCurrentCell
+                                  ? 'ring-1 ring-inset ring-amber-300/80 hover:bg-amber-100/50'
+                                  : 'hover:bg-blue-50/50'
+                              }`}
+                            >
+                              {cellUnavailable ? (
+                                <span className="text-[9.5px] font-semibold text-slate-400 text-center block">
+                                  —
+                                </span>
+                              ) : (
+                                <>
+                                  <div className="w-full flex items-center justify-between gap-1 px-1.5 min-[375px]:px-2 py-[2.5px] rounded-full bg-[#E5F6EC] text-[#16845B] text-[10px] min-[375px]:text-[11px] font-bold tabular-nums leading-tight whitespace-nowrap">
+                                    <span className="inline-flex items-center gap-1">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-[#16845B] shrink-0" />
+                                      <span>F</span>
+                                    </span>
+                                    <span className="font-extrabold">{summary.freeCount}</span>
+                                  </div>
+                                  <div className="w-full flex items-center justify-between gap-1 px-1.5 min-[375px]:px-2 py-[2.5px] rounded-full bg-[#FCE8EB] text-[#D64555] text-[10px] min-[375px]:text-[11px] font-bold tabular-nums leading-tight whitespace-nowrap">
+                                    <span className="inline-flex items-center gap-1">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-[#D64555] shrink-0" />
+                                      <span>B</span>
+                                    </span>
+                                    <span className="font-extrabold">{summary.busyCount}</span>
+                                  </div>
+                                </>
+                              )}
+                            </button>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
       ) : (
         <div className="space-y-2">
           <div className="flex items-center justify-between text-[11px] font-semibold text-slate-500 px-0.5">
@@ -293,26 +514,35 @@ const LiveAvailabilityCard: React.FC<LiveAvailabilityCardProps> = ({
             )}
           </div>
 
-          <div className="overflow-x-auto rounded-2xl border border-slate-200/80">
-            <table className="w-full text-center border-collapse text-xs min-w-[560px]">
+          <div className="rounded-2xl border border-slate-200/80 overflow-hidden bg-white">
+            <table className="w-full table-fixed text-center border-collapse text-xs">
+              <colgroup>
+                <col className="w-[24%]" />
+                <col />
+                <col />
+                <col />
+                <col />
+              </colgroup>
               <thead>
                 <tr className="bg-slate-50/90 border-b border-slate-200/80 text-slate-600">
-                  <th className="py-3 px-3 text-left font-extrabold uppercase tracking-wider text-[11px] sticky left-0 z-10 bg-slate-50 border-r border-slate-200/70 w-32">
+                  <th className="py-3 px-2.5 xl:px-3 text-left font-extrabold uppercase tracking-wider text-[11px] bg-slate-50 border-r border-slate-200/70 align-middle">
                     Day
                   </th>
                   {TIMETABLE_SLOTS.map(slot => {
                     const isActiveSlot = currentPeriodInfo.currentSlot?.id === slot.id;
+                    const [startTime, endTime] = slot.timeRange.split(/\s*–\s*/);
                     return (
                       <th
                         key={slot.id}
-                        className={`py-2.5 px-2 border-r last:border-r-0 border-slate-200/60 transition-colors ${
+                        className={`py-2.5 px-1.5 border-r last:border-r-0 border-slate-200/60 align-middle transition-colors ${
                           isActiveSlot ? 'bg-amber-50/90 text-amber-950' : ''
                         }`}
                       >
-                        <div className="flex items-center justify-center gap-1.5 font-extrabold text-[11px]">
-                          <span>{slot.timeRange}</span>
+                        <div className="flex flex-col items-center justify-center leading-tight font-extrabold text-[10.5px] xl:text-[11px]">
+                          <span className="whitespace-nowrap">{startTime} –</span>
+                          <span className="whitespace-nowrap">{endTime}</span>
                           {isActiveSlot && (
-                            <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-extrabold uppercase">
+                            <span className="mt-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[8.5px] font-extrabold uppercase leading-none">
                               Live
                             </span>
                           )}
@@ -334,16 +564,16 @@ const LiveAvailabilityCard: React.FC<LiveAvailabilityCardProps> = ({
                       }`}
                     >
                       <td
-                        className={`py-3 px-3 text-left font-extrabold sticky left-0 z-10 border-r border-slate-200/70 ${
+                        className={`py-2.5 px-2 xl:px-2.5 text-left font-extrabold border-r border-slate-200/70 align-middle ${
                           isToday
                             ? 'bg-blue-50/90 text-[#14264B] border-l-4 border-l-[#2563EB]'
                             : 'bg-white text-slate-900'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-1.5">
-                          <span className="text-xs">{day}</span>
+                        <div className="flex flex-wrap items-center justify-between gap-1 min-w-0">
+                          <span className="text-[11px] xl:text-xs leading-tight">{day}</span>
                           {isToday && (
-                            <span className="px-1.5 py-0.5 rounded-md bg-[#2563EB] text-white text-[9px] font-bold uppercase">
+                            <span className="px-1.5 py-0.5 rounded-md bg-[#2563EB] text-white text-[8.5px] font-bold uppercase leading-none shrink-0">
                               Today
                             </span>
                           )}
@@ -359,35 +589,35 @@ const LiveAvailabilityCard: React.FC<LiveAvailabilityCardProps> = ({
                         return (
                           <td
                             key={slot.id}
-                            className={`p-1.5 border-r last:border-r-0 border-slate-100 align-middle ${
+                            className={`p-1 xl:p-1.5 border-r last:border-r-0 border-slate-100 align-middle ${
                               isCurrentCell ? 'bg-amber-50/50' : ''
                             }`}
                           >
                             <button
                               type="button"
                               onClick={() => onSelectSlot(day, slot)}
-                              className={`w-full p-2 rounded-xl border transition-all cursor-pointer flex flex-col items-stretch gap-1 ${
+                              className={`w-full p-1.5 xl:p-2 rounded-xl border transition-all cursor-pointer flex flex-col items-stretch gap-1 ${
                                 isCurrentCell
                                   ? 'bg-amber-50/90 border-amber-400 ring-2 ring-amber-300/60 hover:border-amber-500'
                                   : 'bg-slate-50/60 border-slate-200/80 hover:bg-blue-50/60 hover:border-blue-300'
                               }`}
                             >
                               {cellUnavailable ? (
-                                <span className="text-[11px] font-semibold text-slate-500 py-1.5">
+                                <span className="text-[10px] xl:text-[11px] font-semibold text-slate-500 py-1.5">
                                   Unavailable
                                 </span>
                               ) : (
                                 <>
-                                  <div className="flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-lg bg-[#EBF7EE] border border-emerald-200/70 text-[#16803D] text-[11px] font-bold tabular-nums">
+                                  <div className="flex items-center justify-between gap-1 px-1.5 xl:px-2 py-0.5 rounded-lg bg-[#EBF7EE] border border-emerald-200/70 text-[#16803D] text-[10px] xl:text-[11px] font-bold tabular-nums whitespace-nowrap">
                                     <span className="inline-flex items-center gap-1">
-                                      <span className="w-1.5 h-1.5 rounded-full bg-[#16803D]" />
+                                      <span className="w-1.5 h-1.5 rounded-full bg-[#16803D] shrink-0" />
                                       <span>Free</span>
                                     </span>
                                     <span>{summary.freeCount}</span>
                                   </div>
-                                  <div className="flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-lg bg-[#FDF2F2] border border-rose-200/70 text-[#D92D35] text-[11px] font-bold tabular-nums">
+                                  <div className="flex items-center justify-between gap-1 px-1.5 xl:px-2 py-0.5 rounded-lg bg-[#FDF2F2] border border-rose-200/70 text-[#D92D35] text-[10px] xl:text-[11px] font-bold tabular-nums whitespace-nowrap">
                                     <span className="inline-flex items-center gap-1">
-                                      <span className="w-1.5 h-1.5 rounded-full bg-[#D92D35]" />
+                                      <span className="w-1.5 h-1.5 rounded-full bg-[#D92D35] shrink-0" />
                                       <span>Busy</span>
                                     </span>
                                     <span>{summary.busyCount}</span>
@@ -816,7 +1046,7 @@ export const WorkspacePage: React.FC = () => {
       {/* =========================================
           MAIN CONTAINER
          ========================================= */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5 w-full">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5 w-full">
         <BackButton
           fallbackPath={isAdmin ? '/admin/dashboard' : currentUser.role === 'faculty' ? '/faculty' : '/student/dashboard'}
           onBeforeNavigate={() => {
@@ -846,7 +1076,7 @@ export const WorkspacePage: React.FC = () => {
           <div className="flex items-center gap-3">
             <button
               onClick={handleCopyLink}
-              className="px-4 py-2.5 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs sm:text-sm shadow-2xs transition-all flex items-center gap-2 cursor-pointer"
+              className="px-4 py-2 sm:py-2.5 rounded-full sm:rounded-2xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs sm:text-sm shadow-2xs transition-all flex items-center gap-2 cursor-pointer"
             >
               <Copy className="w-4 h-4 text-blue-600" />
               <span>{copied ? 'Copied Link!' : 'Copy invite link'}</span>
@@ -867,10 +1097,7 @@ export const WorkspacePage: React.FC = () => {
         {/* =========================================================================
             3. DESKTOP THREE-COLUMN GRID LAYOUT (Hidden on mobile/tablet < 1024px)
            ======================================================================== */}
-        <div
-          className="hidden lg:grid grid-cols-1 lg:grid-cols-12 gap-4 items-start w-full"
-          style={{ gridTemplateColumns: 'minmax(240px, 0.58fr) minmax(500px, 1.5fr) minmax(340px, 1fr)' }}
-        >
+        <div className="hidden lg:grid gap-4 items-start w-full lg:grid-cols-[minmax(190px,0.55fr)_minmax(0,1.55fr)_minmax(260px,1fr)] xl:grid-cols-[minmax(240px,0.58fr)_minmax(0,1.5fr)_minmax(340px,1fr)]">
           {/* LEFT COLUMN — VIEWS & ORGANIZATION */}
           <div className="bg-white rounded-[22px] p-5 border border-slate-200/80 shadow-2xs space-y-6">
             <div className="space-y-2">
@@ -1135,13 +1362,13 @@ export const WorkspacePage: React.FC = () => {
         {/* =========================================================================
             4. DEDICATED MOBILE & TABLET RESPONSIVE LAYOUT (Visible on < 1024px)
            ======================================================================== */}
-        <div className="block lg:hidden space-y-6 w-full max-w-full">
+        <div className="block lg:hidden space-y-5 w-full max-w-full">
           {/* Mobile Role Filter Bar */}
-          <div className="flex bg-white p-1 rounded-2xl border border-slate-200/80 text-xs font-bold shadow-2xs">
+          <div className="flex bg-white p-1 rounded-full border border-slate-200/80 text-xs font-bold shadow-2xs">
             <button
               type="button"
               onClick={() => setActiveView('all')}
-              className={`flex-1 py-2 rounded-xl transition-colors cursor-pointer ${
+              className={`flex-1 py-2 rounded-full transition-colors cursor-pointer whitespace-nowrap ${
                 activeView === 'all' ? 'bg-[#EBF2FF] text-[#2166E8]' : 'text-slate-600'
               }`}
             >
@@ -1150,7 +1377,7 @@ export const WorkspacePage: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveView('faculty')}
-              className={`flex-1 py-2 rounded-xl transition-colors cursor-pointer ${
+              className={`flex-1 py-2 rounded-full transition-colors cursor-pointer whitespace-nowrap ${
                 activeView === 'faculty' ? 'bg-[#EBF2FF] text-[#2166E8]' : 'text-slate-600'
               }`}
             >
@@ -1159,7 +1386,7 @@ export const WorkspacePage: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveView('students')}
-              className={`flex-1 py-2 rounded-xl transition-colors cursor-pointer ${
+              className={`flex-1 py-2 rounded-full transition-colors cursor-pointer whitespace-nowrap ${
                 activeView === 'students' ? 'bg-[#EBF2FF] text-[#2166E8]' : 'text-slate-600'
               }`}
             >
