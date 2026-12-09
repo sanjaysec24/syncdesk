@@ -11,7 +11,6 @@ import {
   resolveActiveNavId
 } from '../../config/navigation';
 import {
-  Bell,
   Calendar,
   ChevronDown,
   Compass,
@@ -51,39 +50,31 @@ export const Header: React.FC<HeaderProps> = ({
   activeNavId,
   hideNav = false
 }) => {
-  const { currentUser, notifications, markNotificationAsRead, logout, verifiedAdminTier } = useApp();
+  const { currentUser, logout, verifiedAdminTier } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
 
-  const notifRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
 
-  const unreadCount = notifications.filter(n => !n.read).length;
   const navItems = hideNav ? [] : getNavItemsForRole(currentUser.role);
   const homePath = getRoleDashboardPath(currentUser.role, verifiedAdminTier);
   const resolvedActiveId =
     activeNavId || resolveActiveNavId(currentUser.role, location.pathname, location.hash);
 
   useEffect(() => {
-    setShowNotifications(false);
     setShowProfileMenu(false);
   }, [location.pathname, location.hash]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
-        setShowNotifications(false);
-      }
       if (profileRef.current && !profileRef.current.contains(event.target as Node)) {
         setShowProfileMenu(false);
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setShowNotifications(false);
         setShowProfileMenu(false);
       }
     };
@@ -188,85 +179,13 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="hidden lg:block" />
         )}
 
-        {/* Right: Notification Bell & User Profile Dropdown */}
-        <div className="flex items-center justify-end gap-2 sm:gap-2.5 shrink-0 justify-self-end">
-          {/* Notifications Menu */}
-          <div className="relative" ref={notifRef}>
-            <button
-              type="button"
-              onClick={() => {
-                setShowNotifications(prev => !prev);
-                setShowProfileMenu(false);
-              }}
-              aria-label="Notifications"
-              className="relative p-2 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-[#14264B] transition-colors border border-slate-200/70 cursor-pointer"
-            >
-              <Bell className="w-[18px] h-[18px]" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#2563EB] text-white text-[10px] font-bold tabular-nums flex items-center justify-center">
-                  {unreadCount}
-                </span>
-              )}
-            </button>
-
-            {showNotifications && (
-              <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 p-4 z-50">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                  <h4 className="font-bold text-slate-900 text-sm">Notifications</h4>
-                  <span className="text-xs font-semibold text-[#2563EB] tabular-nums">
-                    {unreadCount} Unread
-                  </span>
-                </div>
-                <div className="mt-3 space-y-2 max-h-72 overflow-y-auto">
-                  {notifications.length === 0 ? (
-                    <p className="text-xs text-slate-500 py-4 text-center">No notifications right now.</p>
-                  ) : (
-                    notifications.map(n => (
-                      <button
-                        key={n.id}
-                        type="button"
-                        onClick={() => {
-                          markNotificationAsRead(n.id);
-                          setShowNotifications(false);
-                          if (n.linkTo) navigate(n.linkTo);
-                        }}
-                        className={`w-full text-left p-3 rounded-xl border transition-colors cursor-pointer ${
-                          n.read
-                            ? 'bg-white border-slate-100 text-slate-600'
-                            : 'bg-blue-50/50 border-blue-200 text-slate-900'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-xs text-slate-900 truncate">{n.title}</span>
-                          <span className="text-[11px] text-slate-400 shrink-0">{n.timestamp}</span>
-                        </div>
-                        <p className="text-xs text-slate-600 mt-1 line-clamp-2">{n.message}</p>
-                      </button>
-                    ))
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowNotifications(false);
-                    navigate('/notifications');
-                  }}
-                  className="w-full mt-3 py-2 text-center text-xs font-bold text-[#2563EB] bg-blue-50 hover:bg-blue-100 rounded-xl transition-colors cursor-pointer"
-                >
-                  View All Notifications
-                </button>
-              </div>
-            )}
-          </div>
-
+        {/* Right: User Profile Dropdown */}
+        <div className="flex items-center justify-end shrink-0 justify-self-end">
           {/* Profile Dropdown */}
           <div className="relative" ref={profileRef}>
             <button
               type="button"
-              onClick={() => {
-                setShowProfileMenu(prev => !prev);
-                setShowNotifications(false);
-              }}
+              onClick={() => setShowProfileMenu(prev => !prev)}
               className="flex items-center gap-2 py-1 px-2 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200/70 transition-colors cursor-pointer"
             >
               <UserAvatar
