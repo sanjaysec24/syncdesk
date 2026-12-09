@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { authService, facultyOnboardingService } from '../services';
-import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
+import { AuthBrandingHeader } from '../components/branding/AuthBrandingHeader';
 import { PureBlissBackground } from '../components/welcome/PureBlissBackground';
 import { BackButton } from '../components/common/BackButton';
 import { User, Lock, ArrowRight, Eye, EyeOff, UserCheck } from 'lucide-react';
@@ -66,12 +66,13 @@ export const FacultyLoginPage: React.FC = () => {
     <div className="min-h-screen bg-[#FFFFFF] flex flex-col justify-between p-4 sm:p-6 lg:p-8 relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif]">
       <PureBlissBackground />
 
-      <header className="max-w-[1120px] w-full mx-auto bg-white/95 backdrop-blur-md rounded-2xl shadow-sm border border-slate-200/80 px-6 py-3.5 flex items-center justify-between relative z-10">
-        <InstitutionalLogos compact />
-      </header>
+      <main className="max-w-[500px] w-full mx-auto my-auto py-4 sm:py-6 relative z-10">
+        <div className="mb-6 sm:mb-7">
+          <AuthBrandingHeader />
+        </div>
 
-      <main className="max-w-[500px] w-full mx-auto my-auto py-8 space-y-4 relative z-10">
-        <BackButton fallbackPath="/" />
+        <div className="space-y-4">
+          <BackButton fallbackPath="/" />
 
         <div className="bg-white rounded-[28px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 space-y-6">
           <div className="text-center space-y-2">
@@ -173,6 +174,7 @@ export const FacultyLoginPage: React.FC = () => {
               Create Faculty Account
             </button>
           </div>
+        </div>
         </div>
       </main>
 

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
-import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
+import { AuthBrandingHeader } from '../components/branding/AuthBrandingHeader';
+import { PureBlissBackground } from '../components/welcome/PureBlissBackground';
 import { BackButton } from '../components/common/BackButton';
 import { User, Mail, Lock, Eye, EyeOff, ArrowRight, GraduationCap, UserCheck } from 'lucide-react';
 import { Role } from '../types';
@@ -49,18 +49,16 @@ export const RegisterPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#F3EEFF] via-[#FFFFFF] to-[#EEF2FF] flex flex-col justify-between p-4 sm:p-6 lg:p-8 relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif]">
-      {/* Background Waves */}
-      <BackgroundWaves />
-
-      {/* Top Header with Institutional Logos */}
-      <header className="max-w-[1120px] w-full mx-auto bg-white/95 backdrop-blur-md rounded-2xl shadow-sm border border-slate-200/80 px-6 py-3.5 flex items-center justify-between">
-        <InstitutionalLogos compact />
-      </header>
+    <div className="min-h-screen bg-[#FFFFFF] flex flex-col justify-between p-4 sm:p-6 lg:p-8 relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif]">
+      <PureBlissBackground />
 
       {/* Main Centered Registration Card */}
-      <main className="max-w-[520px] w-full mx-auto my-auto py-8 space-y-4">
-        <BackButton fallbackPath="/login" />
+      <main className="max-w-[520px] w-full mx-auto my-auto py-4 sm:py-6 relative z-10">
+        <div className="mb-6 sm:mb-7">
+          <AuthBrandingHeader />
+        </div>
+        <div className="space-y-4">
+          <BackButton fallbackPath="/login" />
         <div className="bg-white rounded-[28px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 space-y-6">
           
           {/* Header Section */}
@@ -254,10 +252,11 @@ export const RegisterPage: React.FC = () => {
           </div>
 
         </div>
+        </div>
       </main>
 
       {/* Footer */}
-      <footer className="max-w-[1120px] w-full mx-auto text-center text-xs text-slate-500 py-4 mt-auto">
+      <footer className="max-w-[1120px] w-full mx-auto text-center text-xs text-slate-500 py-4 mt-auto relative z-10">
         Saveetha Engineering College • AICTE Idea Lab • Sync Desk Platform
       </footer>
     </div>
