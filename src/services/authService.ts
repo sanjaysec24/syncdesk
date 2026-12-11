@@ -13,8 +13,18 @@ import { User, Role } from '../types';
 import { facultyOnboardingService } from './facultyOnboardingService';
 import { onboardingService } from './onboardingService';
 import { adminAuthService } from './adminAuthService';
+import { isUserAccountDeactivated } from '../utils/adminGovernance';
+
+const pendingRegistrationByUid = new Map<string, Promise<User>>();
 
 export const authService = {
+  async waitForPendingRegistration(uid: string): Promise<void> {
+    const pending = pendingRegistrationByUid.get(uid);
+    if (pending) {
+      await pending.catch(() => undefined);
+    }
+  },
+
   async loginWithUsername(username: string, pass: string, expectedRole?: Role): Promise<User | null> {
     const cleanUsername = username.trim().toLowerCase();
 
@@ -54,6 +64,10 @@ export const authService = {
       return verifiedAdmin.user;
     }
 
+    if (!cred.user.emailVerified) {
+      await cred.user.reload().catch(() => {});
+    }
+
     const resolvedRole: Role = expectedRole || userRole || 'student';
 
     let userData: User | null = null;
@@ -67,6 +81,12 @@ export const authService = {
     }
 
     if (userData) {
+      if (isUserAccountDeactivated(userData)) {
+        await signOut(auth).catch(() => {});
+        throw new Error(
+          'Your account has been deactivated by an administrator. Contact your department coordinator or administrator.'
+        );
+      }
       if (expectedRole && userData.role !== expectedRole) {
         await signOut(auth).catch(() => {});
         throw new Error(`Access denied. This portal is for ${expectedRole}s only.`);
@@ -80,7 +100,7 @@ export const authService = {
     const now = new Date().toISOString();
     const recoveredUser: User = {
       id: cred.user.uid,
-      name: email.split('@')[0],
+      name: cred.user.displayName?.trim() || email.split('@')[0],
       email,
       role: resolvedRole === 'faculty' ? 'faculty' : 'student',
       department: '',
@@ -123,7 +143,7 @@ export const authService = {
     }
 
     const cleanUsername = username.trim().toLowerCase();
-    
+
     try {
       const usernameDoc = await getDoc(doc(db, 'usernames', cleanUsername));
       if (usernameDoc.exists()) {
@@ -137,68 +157,82 @@ export const authService = {
     }
 
     const cred = await createUserWithEmailAndPassword(auth, email, pass);
-    try {
-      await sendEmailVerification(cred.user);
-    } catch (e) {
-      console.warn('Email verification send warning:', e);
-    }
 
-    const role = userData.role || 'student';
-    const now = new Date().toISOString();
+    const finalizeRegistrationTask = (async (): Promise<User> => {
+      const role = userData.role || 'student';
+      const now = new Date().toISOString();
 
-    const rawUser: User = {
-      id: cred.user.uid,
-      name: userData.name || 'New User',
-      email,
-      role,
-      department: userData.department || 'Computer Science & Engineering',
-      year: userData.year,
-      designation: userData.designation,
-      avatar: userData.avatar || '',
-      status: 'free',
-      currentLocation: 'AICTE Idea Lab',
-      emailVerified: false,
-      profileCompleted: false,
-      timetableSubmitted: false,
-      timetableCompleted: false,
-      onboardingCompleted: false,
-      onboardingStep: 'email_verification',
-      updatedAt: now,
-      ...(role === 'faculty'
-        ? {
-            deskJoined: false,
-            deskDiscoverySkipped: false,
-            deskDiscoveryCompleted: false,
-            pendingDeskRequestIds: [],
-            currentOnboardingStep: 'VERIFY_EMAIL' as const,
-            employeeId: username.trim()
-          }
-        : role === 'student'
-        ? { regNumber: username.trim() }
-        : { employeeId: username.trim() })
-    };
-
-    const newUser = facultyOnboardingService.stripUndefinedFields(rawUser) as User;
-
-    try {
-      await setDoc(doc(db, 'usernames', cleanUsername), {
+      const rawUser: User = {
+        id: cred.user.uid,
+        name: userData.name || 'New User',
         email,
-        uid: cred.user.uid,
-        role: newUser.role
-      });
-    } catch (err: any) {
-      console.warn('[Firestore Diagnostic] save username mapping failed:', err);
-      throw new Error('Failed to save username mapping. Registration aborted.');
-    }
+        role,
+        department: userData.department || 'Computer Science & Engineering',
+        year: userData.year,
+        designation: userData.designation,
+        avatar: userData.avatar || '',
+        status: 'free',
+        currentLocation: 'AICTE Idea Lab',
+        emailVerified: false,
+        profileCompleted: false,
+        timetableSubmitted: false,
+        timetableCompleted: false,
+        onboardingCompleted: false,
+        onboardingStep: 'email_verification',
+        updatedAt: now,
+        ...(role === 'faculty'
+          ? {
+              deskJoined: false,
+              deskDiscoverySkipped: false,
+              deskDiscoveryCompleted: false,
+              pendingDeskRequestIds: [],
+              currentOnboardingStep: 'VERIFY_EMAIL' as const,
+              employeeId: username.trim()
+            }
+          : role === 'student'
+          ? { regNumber: username.trim() }
+          : { employeeId: username.trim() })
+      };
 
+      const newUser = facultyOnboardingService.stripUndefinedFields(rawUser) as User;
+
+      try {
+        await setDoc(doc(db, 'usernames', cleanUsername), {
+          email,
+          uid: cred.user.uid,
+          role: newUser.role
+        });
+      } catch (err: any) {
+        console.warn('[Firestore Diagnostic] save username mapping failed:', err);
+        await cred.user.delete().catch(() => {});
+        throw new Error('Failed to reserve your ID mapping. Please verify your ID and try again.');
+      }
+
+      try {
+        await setDoc(doc(db, 'users', cred.user.uid), newUser);
+      } catch (err: any) {
+        console.warn('[Firestore Diagnostic] save user profile failed:', err);
+        await cred.user.delete().catch(() => {});
+        throw new Error('Failed to save your account onboarding record. Please try again.');
+      }
+
+      try {
+        await sendEmailVerification(cred.user);
+      } catch (e) {
+        console.warn('Email verification send warning:', e);
+      }
+
+      return newUser;
+    })();
+
+    pendingRegistrationByUid.set(cred.user.uid, finalizeRegistrationTask);
     try {
-      await setDoc(doc(db, 'users', cred.user.uid), newUser);
-    } catch (err: any) {
-      console.warn('[Firestore Diagnostic] save user profile failed:', err);
-      throw new Error('Failed to save your account onboarding record. Please try again.');
+      return await finalizeRegistrationTask;
+    } finally {
+      if (pendingRegistrationByUid.get(cred.user.uid) === finalizeRegistrationTask) {
+        pendingRegistrationByUid.delete(cred.user.uid);
+      }
     }
-
-    return newUser;
   },
 
   async sendPasswordReset(usernameOrEmail: string): Promise<void> {

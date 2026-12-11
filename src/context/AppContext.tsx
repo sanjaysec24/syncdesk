@@ -1,10 +1,11 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { User, Role, AdminTier, DayTimetable, GroupTeam, NotificationItem, ActivityLogItem, ChatMessage } from '../types';
 import { authService, userService, onboardingService, groupService, notificationService, chatService, timetableService } from '../services';
 import { adminAuthService } from '../services/adminAuthService';
 import { presenceService } from '../services/presenceService';
 import { auth, db } from '../lib/firebase';
-import { collection, onSnapshot, addDoc, query, limit, orderBy } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc } from 'firebase/firestore';
+import { isUserAccountDeactivated } from '../utils/adminGovernance';
 
 interface UpdateProfileOptions {
   throwOnError?: boolean;
@@ -60,6 +61,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authProfileError, setAuthProfileError] = useState<string | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [verifiedAdminTier, setVerifiedAdminTier] = useState<AdminTier | null>(null);
+  const authFlowInProgressRef = useRef<boolean>(false);
 
   // Genuine Firestore states
   const [users, setUsers] = useState<User[]>([]);
@@ -73,13 +75,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const hydrateFromFirebaseUid = useCallback(async (uid: string): Promise<User | null> => {
     setAuthProfileError(null);
 
+    await authService.waitForPendingRegistration(uid);
+
     const firebaseUser = auth.currentUser;
     if (firebaseUser && firebaseUser.uid === uid) {
       const adminSession = await adminAuthService.tryVerifyAdminSession(firebaseUser);
       if (adminSession) {
         setVerifiedAdminTier(adminSession.tier);
         setCurrentUser(adminSession.user);
+        setIsAuthenticated(true);
         return adminSession.user;
+      }
+      if (!firebaseUser.emailVerified) {
+        await firebaseUser.reload().catch(() => {});
       }
     }
 
@@ -90,16 +98,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       throw new Error('Unable to load your saved account profile from the server. Please retry or sign in again.');
     }
 
+    if (isUserAccountDeactivated(strictProfile)) {
+      await authService.logout().catch(() => {});
+      throw new Error(
+        'Your account has been deactivated by an administrator. Contact your department coordinator or administrator.'
+      );
+    }
+
     const safeProfile: User =
       strictProfile.role === 'admin' ? { ...strictProfile, role: 'student', adminTier: undefined } : strictProfile;
 
     const resolved = await onboardingService.syncAndResolveUserOnboarding(uid, safeProfile);
     setCurrentUser(resolved.user);
+    setIsAuthenticated(true);
     return resolved.user;
   }, []);
 
   useEffect(() => {
     const unsubscribe = authService.onAuthStateChange(async (firebaseUser) => {
+      if (authFlowInProgressRef.current) {
+        return;
+      }
+
       setLoadingAuth(true);
       setAuthProfileError(null);
       if (firebaseUser) {
@@ -134,15 +154,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return presenceService.startHeartbeat(activeUid, currentUser.role);
   }, [isAuthenticated, currentUser?.id, currentUser?.role]);
 
-  // Real-time Groups subscription
+  // Real-time global Groups subscription (verified Admins only; student/faculty views subscribe per-Desk)
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !verifiedAdminTier) {
+      setGroups([]);
+      return;
+    }
     const unsub = groupService.subscribeToGroups(
       list => setGroups(list),
       err => console.warn('Real-time groups subscription warning:', err)
     );
     return () => unsub();
-  }, [isAuthenticated]);
+  }, [isAuthenticated, verifiedAdminTier]);
 
   // Real-time Notifications subscription
   useEffect(() => {
@@ -244,7 +267,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const refreshCurrentUser = async (): Promise<User | null> => {
+  const refreshCurrentUser = useCallback(async (): Promise<User | null> => {
     const uid = auth.currentUser?.uid;
     if (!uid) return null;
     try {
@@ -253,7 +276,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       console.error('Failed to refresh user state:', err);
       throw err;
     }
-  };
+  }, [hydrateFromFirebaseUid]);
 
   const switchRole = (role: Role) => {
     setVerifiedAdminTier(null);
@@ -265,25 +288,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const login = async (username: string, pass: string, role?: Role): Promise<User | null> => {
     setAuthProfileError(null);
-    const user = await authService.loginWithUsername(username, pass, role);
-    if (user) {
-      if (user.role === 'admin' && user.adminTier) {
-        setVerifiedAdminTier(user.adminTier);
-      } else {
-        setVerifiedAdminTier(null);
+    authFlowInProgressRef.current = true;
+    try {
+      const user = await authService.loginWithUsername(username, pass, role);
+      if (user) {
+        if (user.role === 'admin' && user.adminTier) {
+          setVerifiedAdminTier(user.adminTier);
+        } else {
+          setVerifiedAdminTier(null);
+        }
+        setCurrentUser(user);
+        setIsAuthenticated(true);
+        setLoadingAuth(false);
       }
-      setCurrentUser(user);
-      setIsAuthenticated(true);
+      return user;
+    } finally {
+      authFlowInProgressRef.current = false;
     }
-    return user;
   };
 
   const register = async (username: string, email: string, pass: string, name: string, role: Role, extraFields?: Partial<User>) => {
     setAuthProfileError(null);
     setVerifiedAdminTier(null);
-    const newUser = await authService.registerUser(username, email, pass, { name, role, ...extraFields });
-    setCurrentUser(newUser);
-    setIsAuthenticated(true);
+    authFlowInProgressRef.current = true;
+    try {
+      const newUser = await authService.registerUser(username, email, pass, { name, role, ...extraFields });
+      setCurrentUser(newUser);
+      setIsAuthenticated(true);
+      setLoadingAuth(false);
+    } finally {
+      authFlowInProgressRef.current = false;
+    }
   };
 
   const logout = async () => {
@@ -350,6 +385,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const sendChatMessage = (content: string, channelId = activeChannel) => {
     if (!currentUser || !currentUser.id || !content.trim()) return;
+    if (isUserAccountDeactivated(currentUser) || currentUser.restrictions?.messagingRestricted) {
+      return;
+    }
     chatService.sendMessage({
       senderId: currentUser.id,
       senderName: currentUser.name || 'Anonymous',
@@ -362,15 +400,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const updateUserProfile = async (updatedFields: Partial<User>, options?: UpdateProfileOptions) => {
-    if (!currentUser) return;
+  const updateUserProfile = useCallback(async (updatedFields: Partial<User>, options?: UpdateProfileOptions) => {
+    const targetUid = auth.currentUser?.uid || currentUser.id;
+    if (!targetUid) {
+      if (options?.throwOnError) {
+        throw new Error('No active user session found. Please sign in again.');
+      }
+      return;
+    }
 
     const isFaculty = currentUser.role === 'faculty' || updatedFields.role === 'faculty';
     const shouldThrow = options?.throwOnError ?? isFaculty;
     const preserveProfileCompleted = options?.preserveProfileCompleted ?? true;
 
     try {
-      await userService.updateUserProfile(currentUser.id, updatedFields, {
+      await userService.updateUserProfile(targetUid, updatedFields, {
         throwOnError: shouldThrow,
         preserveProfileCompleted
       });
@@ -381,20 +425,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    const nextProfileCompleted =
-      updatedFields.profileCompleted !== undefined
-        ? updatedFields.profileCompleted
-        : preserveProfileCompleted
-        ? Boolean(currentUser.profileCompleted)
-        : true;
+    setCurrentUser(prev => {
+      const nextProfileCompleted =
+        updatedFields.profileCompleted !== undefined
+          ? updatedFields.profileCompleted
+          : preserveProfileCompleted
+          ? Boolean(prev.profileCompleted)
+          : true;
 
-    const updated: User = {
-      ...currentUser,
-      ...updatedFields,
-      profileCompleted: nextProfileCompleted
-    };
-    setCurrentUser(updated);
-  };
+      return {
+        ...prev,
+        ...updatedFields,
+        profileCompleted: nextProfileCompleted
+      };
+    });
+  }, [currentUser.id, currentUser.role]);
 
   return (
     <AppContext.Provider

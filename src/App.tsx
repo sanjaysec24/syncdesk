@@ -249,8 +249,8 @@ const RequireRole: React.FC<{
   }
 
   if (allowFacultyStep === 'PROFILE_COMPLETE') {
-    if (requiredStep === 'email_verification') {
-      return <Navigate to="/verify-email" replace />;
+    if (requiredStep !== 'profile_completion') {
+      return <Navigate to={getRouteForOnboardingStep(currentUser.role, requiredStep)} replace />;
     }
   } else if (requiredStep !== 'completed') {
     return <Navigate to={getRouteForOnboardingStep(currentUser.role, requiredStep)} replace />;

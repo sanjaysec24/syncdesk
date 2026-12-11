@@ -1,15 +1,14 @@
 import {
   collection,
   doc,
-  getDocs,
   setDoc,
   updateDoc,
   onSnapshot,
-  addDoc,
-  getDoc
+  addDoc
 } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { AdminTier } from '../types';
+import { stripUndefinedDeep } from '../utils/membershipAdmin';
 
 export interface AdminAccountRecord {
   uid: string;
@@ -55,46 +54,65 @@ export const adminAccountService = {
     },
     actorName: string
   ): Promise<void> {
+    const activeUid = auth.currentUser?.uid;
+    if (!activeUid) {
+      throw new Error('Super Admin authentication required to provision admin accounts.');
+    }
+
+    const cleanUid = payload.uid.trim();
+    const cleanEmail = payload.email.trim().toLowerCase();
+    const cleanName = payload.name.trim();
+    const cleanDepartment = (payload.department || 'Administration').trim() || 'Administration';
+
+    if (!cleanUid || !cleanEmail || !cleanName) {
+      throw new Error('UID, email, and administrator name are required.');
+    }
+    if (payload.tier !== 'admin' && payload.tier !== 'super_admin') {
+      throw new Error('Invalid administrator tier selected.');
+    }
+
     const now = new Date().toISOString();
-    const activeUid = auth.currentUser?.uid || 'super_admin';
 
-    // 1. Create or set document in /admins/{uid}
-    await setDoc(doc(db, 'admins', payload.uid), {
-      uid: payload.uid,
-      email: payload.email.trim().toLowerCase(),
-      name: payload.name.trim(),
-      department: payload.department.trim(),
-      tier: payload.tier,
-      active: payload.active,
-      createdAt: now,
-      updatedAt: now,
-      createdBy: activeUid
-    });
-
-    // 2. Also ensure /users/{uid} document exists with role 'admin' and adminTier
     await setDoc(
-      doc(db, 'users', payload.uid),
-      {
-        id: payload.uid,
-        name: payload.name.trim(),
-        email: payload.email.trim().toLowerCase(),
+      doc(db, 'admins', cleanUid),
+      stripUndefinedDeep({
+        uid: cleanUid,
+        email: cleanEmail,
+        name: cleanName,
+        department: cleanDepartment,
+        tier: payload.tier,
+        active: Boolean(payload.active),
+        createdAt: now,
+        updatedAt: now,
+        createdBy: activeUid
+      })
+    );
+
+    await setDoc(
+      doc(db, 'users', cleanUid),
+      stripUndefinedDeep({
+        id: cleanUid,
+        name: cleanName,
+        email: cleanEmail,
         role: 'admin',
         adminTier: payload.tier,
-        department: payload.department.trim(),
+        department: cleanDepartment,
         profileCompleted: true,
         timetableSubmitted: true,
+        onboardingCompleted: true,
         updatedAt: now
-      },
+      }),
       { merge: true }
     );
 
-    // 3. Record activity log
+    const cleanActor = actorName.trim() || 'Super Admin';
     await addDoc(collection(db, 'activityLogs'), {
       action: 'Provisioned Admin Account',
-      target: `${payload.name} (${payload.email})`,
-      summary: `Super Admin ${actorName} provisioned ${payload.tier} account for ${payload.email}.`,
+      target: `${cleanName} (${cleanEmail})`,
+      summary: `Super Admin ${cleanActor} provisioned ${payload.tier} account for ${cleanEmail}.`,
+      targetUid: cleanUid,
       actorUid: activeUid,
-      userName: actorName,
+      userName: cleanActor,
       userAvatar: '',
       category: 'security',
       createdAt: now,
@@ -108,20 +126,29 @@ export const adminAccountService = {
     adminEmail: string,
     actorName: string
   ): Promise<void> {
+    const activeUid = auth.currentUser?.uid;
+    if (!activeUid) {
+      throw new Error('Super Admin authentication required to update admin status.');
+    }
+    if (!active && uid === activeUid) {
+      throw new Error('Safety protection: You cannot deactivate your own Super Admin account.');
+    }
+
     const now = new Date().toISOString();
-    const activeUid = auth.currentUser?.uid || 'super_admin';
 
     await updateDoc(doc(db, 'admins', uid), {
-      active,
+      active: Boolean(active),
       updatedAt: now
     });
 
+    const cleanActor = actorName.trim() || 'Super Admin';
     await addDoc(collection(db, 'activityLogs'), {
       action: active ? 'Activated Admin Account' : 'Deactivated Admin Account',
       target: adminEmail,
-      summary: `Super Admin ${actorName} ${active ? 'activated' : 'deactivated'} admin account ${adminEmail}.`,
+      summary: `Super Admin ${cleanActor} ${active ? 'activated' : 'deactivated'} admin account ${adminEmail}.`,
+      targetUid: uid,
       actorUid: activeUid,
-      userName: actorName,
+      userName: cleanActor,
       userAvatar: '',
       category: 'security',
       createdAt: now,
@@ -135,25 +162,41 @@ export const adminAccountService = {
     adminEmail: string,
     actorName: string
   ): Promise<void> {
+    const activeUid = auth.currentUser?.uid;
+    if (!activeUid) {
+      throw new Error('Super Admin authentication required to modify admin tier.');
+    }
+    if (uid === activeUid && tier !== 'super_admin') {
+      throw new Error('Safety protection: You cannot demote your own Super Admin access.');
+    }
+    if (tier !== 'admin' && tier !== 'super_admin') {
+      throw new Error('Invalid administrator tier.');
+    }
+
     const now = new Date().toISOString();
-    const activeUid = auth.currentUser?.uid || 'super_admin';
 
     await updateDoc(doc(db, 'admins', uid), {
       tier,
       updatedAt: now
     });
 
-    await updateDoc(doc(db, 'users', uid), {
-      adminTier: tier,
-      updatedAt: now
-    });
+    await setDoc(
+      doc(db, 'users', uid),
+      {
+        adminTier: tier,
+        updatedAt: now
+      },
+      { merge: true }
+    );
 
+    const cleanActor = actorName.trim() || 'Super Admin';
     await addDoc(collection(db, 'activityLogs'), {
       action: 'Changed Admin Tier',
       target: `${adminEmail} -> ${tier}`,
-      summary: `Super Admin ${actorName} changed tier for ${adminEmail} to ${tier}.`,
+      summary: `Super Admin ${cleanActor} changed tier for ${adminEmail} to ${tier}.`,
+      targetUid: uid,
       actorUid: activeUid,
-      userName: actorName,
+      userName: cleanActor,
       userAvatar: '',
       category: 'security',
       createdAt: now,

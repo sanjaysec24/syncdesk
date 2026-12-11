@@ -9,8 +9,10 @@ import {
   updateDoc,
   writeBatch
 } from 'firebase/firestore';
-import { auth, db } from '../lib/firebase';
+import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
+import { auth, db, storage } from '../lib/firebase';
 import { DeskIconKey, GroupTeam, Role } from '../types';
+import { validateImageFile } from './profileMediaService';
 
 export interface OfficialFeaturedDesksResult {
   desks: GroupTeam[];
@@ -142,6 +144,57 @@ export const deskService = {
   isSoftDeletedDesk,
   isExplicitlyFeaturedOfficialDesk,
   getFeaturedOrderValue,
+
+  async uploadDeskImage(
+    deskSlugOrId: string,
+    file: File,
+    onProgress?: (percent: number) => void
+  ): Promise<string> {
+    if (!auth.currentUser?.uid) {
+      throw new Error('Administrator authentication required to upload desk images.');
+    }
+
+    const validationError = validateImageFile(file);
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const safeSlug = (deskSlugOrId || 'desk')
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '-')
+      .replace(/-+/g, '-')
+      .slice(0, 40) || 'desk';
+    const safeFileName = (file.name || 'desk-image.jpg').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
+    const storagePath = `projects/desks/${safeSlug}/${Date.now()}_${safeFileName}`;
+
+    return new Promise((resolve, reject) => {
+      const storageRef = ref(storage, storagePath);
+      const task = uploadBytesResumable(storageRef, file, {
+        contentType: file.type || 'image/jpeg'
+      });
+
+      task.on(
+        'state_changed',
+        snapshot => {
+          if (snapshot.totalBytes > 0 && onProgress) {
+            onProgress(Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100));
+          }
+        },
+        err => {
+          reject(new Error(err?.message || 'Unable to upload desk image.'));
+        },
+        async () => {
+          try {
+            const downloadUrl = await getDownloadURL(task.snapshot.ref);
+            onProgress?.(100);
+            resolve(downloadUrl);
+          } catch (err: any) {
+            reject(new Error(err?.message || 'Unable to retrieve uploaded desk image URL.'));
+          }
+        }
+      );
+    });
+  },
 
   subscribeToOfficialDesks(
     onData: (desks: GroupTeam[]) => void,

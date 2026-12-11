@@ -163,7 +163,8 @@ export const isSafePreviousPathForSession = (
   isAuthenticated: boolean,
   role: Role,
   verifiedAdminTier?: AdminTier | null,
-  facultyOnboardingCompleted?: boolean
+  facultyOnboardingCompleted?: boolean,
+  profileCompleted?: boolean
 ): boolean => {
   const cleanCandidate = candidatePath.split('#')[0].split('?')[0];
   const cleanCurrent = currentPath.split('#')[0].split('?')[0];
@@ -179,6 +180,10 @@ export const isSafePreviousPathForSession = (
     }
 
     if (cleanCandidate === '/' || cleanCandidate === '/welcome') {
+      return false;
+    }
+
+    if (profileCompleted && cleanCandidate === '/profile/complete') {
       return false;
     }
 

@@ -84,8 +84,23 @@ export interface User {
       status: 'pending' | 'rejected' | 'approved';
       requestedAt: string;
       reviewedAt?: string;
+      reviewedBy?: string;
+      rejectionReason?: string;
     }
   >;
+  accountStatus?: 'active' | 'deactivated';
+  isDisabled?: boolean;
+  deactivatedAt?: string | null;
+  deactivatedBy?: string | null;
+  restrictions?: {
+    deskJoinRestricted?: boolean;
+    messagingRestricted?: boolean;
+    restrictionReason?: string;
+    restrictedAt?: string;
+    restrictedBy?: string;
+  } | null;
+  isDeleted?: boolean;
+  deletedAt?: string | null;
   updatedAt?: string;
   weeklyOffDays?: DayOfWeek[];
   facultyTimetableClasses?: FacultyClassEntry[];
@@ -170,23 +185,83 @@ export interface GroupTeam {
   iconKey?: DeskIconKey;
   members: string[]; // user ids
   joiningPolicy?: 'open' | 'approval' | 'restricted';
+  allowMemberInvites?: boolean;
+  visibility?: 'desk' | 'private';
   pendingRequests?: string[]; // user ids requesting to join
   isFeatured?: boolean;
   featured?: boolean;
   featuredOrder?: number | null;
   featuredRank?: number | null;
-  status?: 'active' | 'archived' | 'inactive';
+  status?: 'active' | 'archived' | 'inactive' | 'suspended';
   groupStatus?: 'pending' | 'approved' | 'rejected';
   rejectionReason?: string;
+  suspensionReason?: string;
   deskId?: string;
+  parentDeskId?: string;
   isActive?: boolean;
+  isSuspended?: boolean;
   isDeleted?: boolean;
   deletedAt?: string | null;
   deletedBy?: string | null;
+  archivedAt?: string | null;
+  archivedBy?: string | null;
+  suspendedAt?: string | null;
+  suspendedBy?: string | null;
+  approvedAt?: string;
+  approvedBy?: string;
+  rejectedAt?: string;
+  rejectedBy?: string;
   createdAt?: string;
   createdBy?: string;
   updatedAt?: string;
   updatedBy?: string;
+}
+
+export interface GroupProject {
+  id: string;
+  groupId: string;
+  deskId: string;
+  title: string;
+  description: string;
+  category: string;
+  status: 'active' | 'in-review' | 'completed' | 'archived';
+  imageUrl?: string;
+  resourceUrl?: string;
+  resourceLabel?: string;
+  createdBy: string;
+  createdByName: string;
+  createdByAvatar?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface GroupAnnouncement {
+  id: string;
+  groupId: string;
+  deskId: string;
+  title: string;
+  content: string;
+  priority: 'normal' | 'important' | 'urgent';
+  pinned?: boolean;
+  createdBy: string;
+  createdByName: string;
+  createdByAvatar?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface GroupActivityItem {
+  id: string;
+  groupId: string;
+  deskId: string;
+  action: string;
+  detail: string;
+  category: 'member' | 'settings' | 'leadership' | 'project' | 'announcement' | 'governance';
+  actorUid: string;
+  actorName: string;
+  actorAvatar?: string;
+  targetUid?: string;
+  createdAt: string;
 }
 
 export interface NotificationItem {
@@ -197,6 +272,7 @@ export interface NotificationItem {
   read: boolean;
   type: 'alert' | 'timetable' | 'group' | 'system' | 'message';
   linkTo?: string;
+  recipientUid?: string;
 }
 
 export interface ActivityLogItem {
@@ -216,6 +292,12 @@ export interface ChatMessage {
   senderAvatar: string;
   senderRole: Role;
   content: string;
+  imageUrl?: string;
+  imagePublicId?: string;
   timestamp: string;
-  channelId?: string; // e.g., "general", "idea-lab", "cse-3rd"
+  channelId?: string; // e.g., "general", "idea-lab", "cse-3rd", or "group_<groupId>"
+  groupId?: string;
+  deskId?: string;
+  channelType?: 'campus' | 'desk' | 'group';
 }
+

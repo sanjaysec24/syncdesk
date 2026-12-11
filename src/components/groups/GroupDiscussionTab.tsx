@@ -1,0 +1,380 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ImagePlus,
+  MessageSquare,
+  RefreshCw,
+  Send,
+  ShieldAlert,
+  X
+} from 'lucide-react';
+import { ChatMessage, GroupTeam, User } from '../../types';
+import { auth } from '../../lib/firebase';
+import { chatService, cloudinaryService } from '../../services';
+import { isSafeExternalUrl } from '../../utils/groupGovernance';
+import { UserAvatar } from '../common/UserAvatar';
+
+interface GroupDiscussionTabProps {
+  group: GroupTeam;
+  deskId: string;
+  currentUser: User;
+  isGroupActive: boolean;
+  isGroupMember: boolean;
+}
+
+export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
+  group,
+  deskId,
+  currentUser,
+  isGroupActive,
+  isGroupMember
+}) => {
+  const activeUid = auth.currentUser?.uid || currentUser.id;
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retryNonce, setRetryNonce] = useState(0);
+
+  const [msgInput, setMsgInput] = useState('');
+  const [attachedImageUrl, setAttachedImageUrl] = useState('');
+  const [attachedPublicId, setAttachedPublicId] = useState('');
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [sendError, setSendError] = useState('');
+  const [sending, setSending] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const feedEndRef = useRef<HTMLDivElement | null>(null);
+
+  const isMessagingRestricted = Boolean(
+    currentUser.restrictions?.messagingRestricted ||
+      currentUser.accountStatus === 'deactivated' ||
+      currentUser.isDisabled
+  );
+
+  useEffect(() => {
+    if (!group.id || !isGroupMember) {
+      setMessages([]);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+    const unsub = chatService.subscribeToGroupMessages(
+      group.id,
+      list => {
+        setMessages(list);
+        setLoading(false);
+      },
+      err => {
+        setError(err?.message || 'Unable to connect to real-time team discussion.');
+        setLoading(false);
+      }
+    );
+
+    return () => unsub();
+  }, [group.id, isGroupMember, retryNonce]);
+
+  useEffect(() => {
+    feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length]);
+
+  const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || uploadingImage) return;
+
+    setSendError('');
+    setUploadingImage(true);
+    setUploadProgress(0);
+    try {
+      const result = await cloudinaryService.uploadImage(file, {
+        folder: `groups/${group.id}/chat`,
+        onProgress: pct => setUploadProgress(pct)
+      });
+      setAttachedImageUrl(result.secureUrl);
+      setAttachedPublicId(result.publicId);
+    } catch (err: any) {
+      setSendError(err?.message || 'Unable to upload image attachment.');
+    } finally {
+      setUploadingImage(false);
+      setUploadProgress(null);
+    }
+  };
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (sending || uploadingImage) return;
+    if (!isGroupMember || !isGroupActive || isMessagingRestricted) return;
+    if (!msgInput.trim() && !attachedImageUrl.trim()) return;
+
+    setSendError('');
+    setSending(true);
+    try {
+      await chatService.sendMessage({
+        senderId: activeUid,
+        senderName: currentUser.name || 'Member',
+        senderAvatar: currentUser.avatar || '',
+        senderRole: currentUser.role || 'student',
+        content: msgInput.trim(),
+        ...(attachedImageUrl ? { imageUrl: attachedImageUrl, imagePublicId: attachedPublicId } : {}),
+        groupId: group.id,
+        deskId,
+        channelType: 'group'
+      });
+      setMsgInput('');
+      setAttachedImageUrl('');
+      setAttachedPublicId('');
+    } catch (err: any) {
+      setSendError(err?.message || 'Failed to send team message.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="bg-white rounded-[24px] p-5 sm:p-8 shadow-sm border border-slate-200/80 space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
+        <div>
+          <h3 className="text-lg font-black text-[#101B45]">Team Discussion</h3>
+          <p className="text-xs text-slate-500 font-medium">
+            Private real-time chat scoped exclusively to {group.name} members.
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold self-start sm:self-auto">
+          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+          <span>Group Channel</span>
+        </span>
+      </div>
+
+      {!isGroupMember ? (
+        <div className="p-8 rounded-2xl bg-slate-50 border border-slate-200/80 text-center space-y-2">
+          <MessageSquare className="w-8 h-8 text-slate-400 mx-auto" />
+          <h4 className="text-sm font-extrabold text-slate-800">Group Membership Required</h4>
+          <p className="text-xs text-slate-500">
+            Join this group or ask the Group Leader to add you to view and participate in team discussions.
+          </p>
+        </div>
+      ) : loading ? (
+        <div className="space-y-3 py-4" aria-busy="true">
+          <div className="h-16 rounded-2xl bg-slate-100 animate-pulse" />
+          <div className="h-16 rounded-2xl bg-slate-100 animate-pulse" />
+        </div>
+      ) : error ? (
+        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRetryNonce(n => n + 1)}
+            className="px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Retry
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-3 max-h-[420px] overflow-y-auto p-4 rounded-2xl bg-slate-50 border border-slate-100">
+          {messages.length === 0 ? (
+            <div className="text-center py-10 space-y-1.5">
+              <MessageSquare className="w-8 h-8 text-slate-300 mx-auto" />
+              <p className="text-xs sm:text-sm font-bold text-slate-700">No team messages yet</p>
+              <p className="text-xs text-slate-500">
+                Start the conversation or share a prototype snapshot below.
+              </p>
+            </div>
+          ) : (
+            messages.map(msg => {
+              const isMe = msg.senderId === activeUid;
+              const safeImg =
+                msg.imageUrl && isSafeExternalUrl(msg.imageUrl) ? msg.imageUrl : null;
+              return (
+                <div
+                  key={msg.id}
+                  className={`flex items-start gap-2.5 ${isMe ? 'flex-row-reverse' : ''}`}
+                >
+                  <UserAvatar
+                    src={msg.senderAvatar}
+                    name={msg.senderName}
+                    className="w-9 h-9 shrink-0"
+                    roundedClassName="rounded-xl"
+                  />
+                  <div className={`max-w-[80%] sm:max-w-md space-y-1 ${isMe ? 'items-end flex flex-col' : ''}`}>
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      <span className="font-extrabold text-slate-900">{msg.senderName}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[9px] font-extrabold text-blue-700 uppercase">
+                        {msg.senderRole}
+                      </span>
+                      <span className="text-[10px] text-slate-400">{msg.timestamp}</span>
+                    </div>
+
+                    <div
+                      className={`p-3.5 rounded-2xl text-xs sm:text-sm leading-relaxed space-y-2 ${
+                        isMe
+                          ? 'bg-[#2563EB] text-white rounded-tr-xs shadow-sm'
+                          : 'bg-white text-slate-800 border border-slate-200/70 rounded-tl-xs shadow-2xs'
+                      }`}
+                    >
+                      {msg.content && <p className="whitespace-pre-wrap break-words">{msg.content}</p>}
+                      {safeImg && (
+                        <button
+                          type="button"
+                          onClick={() => setLightboxImage(safeImg)}
+                          className="block rounded-xl overflow-hidden border border-black/10 cursor-pointer hover:opacity-95 transition-opacity"
+                        >
+                          <img
+                            src={safeImg}
+                            alt="Team attachment"
+                            className="max-h-56 w-auto object-cover rounded-xl"
+                          />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+          <div ref={feedEndRef} />
+        </div>
+      )}
+
+      {isMessagingRestricted && (
+        <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
+          <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+          <span>Messaging is currently restricted for your account.</span>
+        </div>
+      )}
+
+      {!isGroupActive && isGroupMember && (
+        <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+          {group.groupStatus === 'pending'
+            ? 'Team chat will unlock once an administrator approves this group.'
+            : 'This group is archived or suspended. New messages cannot be sent.'}
+        </div>
+      )}
+
+      {sendError && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{sendError}</span>
+        </div>
+      )}
+
+      {attachedImageUrl && (
+        <div className="p-3 rounded-2xl bg-blue-50/70 border border-blue-200 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <img
+              src={attachedImageUrl}
+              alt="Preview attachment"
+              className="w-14 h-14 rounded-xl object-cover border border-white shadow-xs"
+            />
+            <div className="text-xs font-bold text-blue-900">Image ready to send</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setAttachedImageUrl('');
+              setAttachedPublicId('');
+            }}
+            className="p-1.5 rounded-lg bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 cursor-pointer"
+            aria-label="Remove attached image"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {uploadingImage && (
+        <div className="space-y-1">
+          <div className="text-[11px] font-bold text-blue-700">
+            Uploading image... {uploadProgress ?? 0}%
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+            <div
+              className="h-full bg-[#2563EB] transition-all duration-150"
+              style={{ width: `${uploadProgress ?? 10}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {isGroupMember && (
+        <form onSubmit={handleSend} className="flex items-center gap-2.5">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            onChange={handleImagePick}
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={!isGroupActive || isMessagingRestricted || uploadingImage || sending}
+            onClick={() => fileInputRef.current?.click()}
+            title="Attach image"
+            aria-label="Attach image to message"
+            className="p-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer disabled:opacity-40"
+          >
+            <ImagePlus className="w-4 h-4" />
+          </button>
+
+          <input
+            type="text"
+            value={msgInput}
+            onChange={e => setMsgInput(e.target.value)}
+            disabled={!isGroupActive || isMessagingRestricted}
+            placeholder={
+              !isGroupActive
+                ? 'Messaging unavailable for this group status'
+                : 'Message your team...'
+            }
+            className="flex-1 bg-slate-50 border border-slate-200 rounded-2xl py-3.5 px-4 text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50"
+          />
+
+          <button
+            type="submit"
+            disabled={
+              !isGroupActive ||
+              isMessagingRestricted ||
+              sending ||
+              uploadingImage ||
+              (!msgInput.trim() && !attachedImageUrl)
+            }
+            className="px-5 py-3.5 rounded-2xl bg-[#2563EB] hover:bg-blue-700 text-white font-extrabold text-xs shadow-md shadow-blue-500/20 flex items-center gap-2 cursor-pointer disabled:opacity-40"
+          >
+            <span>{sending ? 'Sending...' : 'Send'}</span>
+            <Send className="w-4 h-4" />
+          </button>
+        </form>
+      )}
+
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxImage(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImage(null)}
+            className="fixed top-4 right-4 p-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+            aria-label="Close image preview"
+          >
+            <X className="w-6 h-6" />
+          </button>
+          <img
+            src={lightboxImage}
+            alt="Full resolution team attachment"
+            className="max-w-full max-h-[88vh] rounded-2xl shadow-2xl object-contain"
+            onClick={e => e.stopPropagation()}
+          />
+        </div>
+      )}
+    </div>
+  );
+};

@@ -221,98 +221,189 @@ export const AdminAccountsPage: React.FC = () => {
             <p className="text-xs text-slate-500">Provision the first administrator account.</p>
           </div>
         ) : (
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  <th className="py-3.5 px-5">Administrator</th>
-                  <th className="py-3.5 px-4">Tier & Role</th>
-                  <th className="py-3.5 px-4">Department</th>
-                  <th className="py-3.5 px-4">Status</th>
-                  <th className="py-3.5 px-5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {admins.map(admin => {
-                  const isActive = admin.active !== false;
-                  const isSuper = admin.tier === 'super_admin';
+          <>
+            <div className="hidden md:block bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="py-3.5 px-5">Administrator</th>
+                    <th className="py-3.5 px-4">Tier & Role</th>
+                    <th className="py-3.5 px-4">Department</th>
+                    <th className="py-3.5 px-4">Status</th>
+                    <th className="py-3.5 px-5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {admins.map(admin => {
+                    const isActive = admin.active !== false;
+                    const isSuper = admin.tier === 'super_admin';
+                    const isSelf = admin.uid === currentUser.id;
 
-                  return (
-                    <tr key={admin.uid} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-4 px-5">
-                        <div className="text-sm font-extrabold text-[#14264B]">{admin.name || 'Administrator'}</div>
-                        <div className="text-xs text-slate-500">{admin.email}</div>
-                        <div className="font-mono text-[10px] text-slate-400 mt-0.5">UID: {admin.uid}</div>
-                      </td>
+                    return (
+                      <tr key={admin.uid} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-4 px-5">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-extrabold text-[#14264B]">{admin.name || 'Administrator'}</span>
+                            {isSelf && (
+                              <span className="px-2 py-0.5 rounded bg-blue-50 text-[#2563EB] text-[10px] font-bold uppercase">
+                                You
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-slate-500">{admin.email}</div>
+                          <div className="font-mono text-[10px] text-slate-400 mt-0.5">UID: {admin.uid}</div>
+                        </td>
 
-                      <td className="py-4 px-4 whitespace-nowrap">
-                        <span
-                          className={`inline-block px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider ${
-                            isSuper
-                              ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
-                              : 'bg-blue-50 text-[#2563EB] border border-blue-200'
-                          }`}
-                        >
-                          {isSuper ? 'Super Admin' : 'Regular Admin'}
-                        </span>
-                      </td>
+                        <td className="py-4 px-4 whitespace-nowrap">
+                          <span
+                            className={`inline-block px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider ${
+                              isSuper
+                                ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                                : 'bg-blue-50 text-[#2563EB] border border-blue-200'
+                            }`}
+                          >
+                            {isSuper ? 'Super Admin' : 'Regular Admin'}
+                          </span>
+                        </td>
 
-                      <td className="py-4 px-4 whitespace-nowrap text-xs font-semibold text-slate-700">
-                        {admin.department || 'Administration'}
-                      </td>
+                        <td className="py-4 px-4 whitespace-nowrap text-xs font-semibold text-slate-700">
+                          {admin.department || 'Administration'}
+                        </td>
 
-                      <td className="py-4 px-4 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold ${
-                            isActive
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {isActive ? 'Active' : 'Deactivated'}
-                        </span>
-                      </td>
+                        <td className="py-4 px-4 whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold ${
+                              isActive
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {isActive ? 'Active' : 'Deactivated'}
+                          </span>
+                        </td>
 
-                      <td className="py-4 px-5 text-right whitespace-nowrap space-x-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setConfirmState({
-                              open: true,
-                              admin,
-                              actionType: 'tier_change',
-                              newTier: isSuper ? 'admin' : 'super_admin'
-                            })
-                          }
-                          className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#14264B] text-xs font-bold cursor-pointer"
-                        >
-                          Make {isSuper ? 'Regular' : 'Super'}
-                        </button>
+                        <td className="py-4 px-5 text-right whitespace-nowrap space-x-2">
+                          <button
+                            type="button"
+                            disabled={isSelf}
+                            title={isSelf ? 'You cannot demote your own Super Admin session' : undefined}
+                            onClick={() =>
+                              setConfirmState({
+                                open: true,
+                                admin,
+                                actionType: 'tier_change',
+                                newTier: isSuper ? 'admin' : 'super_admin'
+                              })
+                            }
+                            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#14264B] text-xs font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            Make {isSuper ? 'Regular' : 'Super'}
+                          </button>
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setConfirmState({
-                              open: true,
-                              admin,
-                              actionType: isActive ? 'deactivate' : 'activate'
-                            })
-                          }
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
-                            isActive
-                              ? 'bg-rose-50 hover:bg-rose-100 text-rose-700'
-                              : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
-                          }`}
-                        >
-                          {isActive ? 'Deactivate' : 'Activate'}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                          <button
+                            type="button"
+                            disabled={isSelf && isActive}
+                            title={isSelf && isActive ? 'You cannot deactivate your own Super Admin account' : undefined}
+                            onClick={() =>
+                              setConfirmState({
+                                open: true,
+                                admin,
+                                actionType: isActive ? 'deactivate' : 'activate'
+                              })
+                            }
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                              isActive
+                                ? 'bg-rose-50 hover:bg-rose-100 text-rose-700'
+                                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
+                            }`}
+                          >
+                            {isActive ? 'Deactivate' : 'Activate'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="md:hidden space-y-3">
+              {admins.map(admin => {
+                const isActive = admin.active !== false;
+                const isSuper = admin.tier === 'super_admin';
+                const isSelf = admin.uid === currentUser.id;
+
+                return (
+                  <article key={admin.uid} className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h4 className="text-sm font-extrabold text-[#14264B] truncate">{admin.name || 'Administrator'}</h4>
+                          {isSelf && (
+                            <span className="px-2 py-0.5 rounded bg-blue-50 text-[#2563EB] text-[10px] font-bold uppercase">
+                              You
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-500 truncate">{admin.email}</p>
+                        <p className="font-mono text-[10px] text-slate-400 truncate mt-0.5">UID: {admin.uid}</p>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-bold shrink-0 ${
+                          isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {isActive ? 'Active' : 'Deactivated'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs py-2 border-y border-slate-100">
+                      <span className="font-bold text-indigo-700">
+                        {isSuper ? 'Super Admin' : 'Regular Admin'}
+                      </span>
+                      <span className="text-slate-600">{admin.department || 'Administration'}</span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isSelf}
+                        onClick={() =>
+                          setConfirmState({
+                            open: true,
+                            admin,
+                            actionType: 'tier_change',
+                            newTier: isSuper ? 'admin' : 'super_admin'
+                          })
+                        }
+                        className="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#14264B] text-xs font-bold cursor-pointer disabled:opacity-40"
+                      >
+                        Make {isSuper ? 'Regular' : 'Super'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSelf && isActive}
+                        onClick={() =>
+                          setConfirmState({
+                            open: true,
+                            admin,
+                            actionType: isActive ? 'deactivate' : 'activate'
+                          })
+                        }
+                        className={`flex-1 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-40 ${
+                          isActive
+                            ? 'bg-rose-50 hover:bg-rose-100 text-rose-700'
+                            : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
+                        }`}
+                      >
+                        {isActive ? 'Deactivate' : 'Activate'}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </>
         )}
       </div>
 

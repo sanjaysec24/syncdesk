@@ -66,7 +66,8 @@ export const BackButton: React.FC<BackButtonProps> = ({
         isAuthenticated,
         currentUser.role,
         verifiedAdminTier,
-        currentUser.onboardingCompleted
+        currentUser.onboardingCompleted,
+        currentUser.profileCompleted
       )
     ) {
       navigate(-1);

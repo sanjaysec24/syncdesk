@@ -1,52 +1,51 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Ban,
+  Building2,
+  Check,
   CheckCircle2,
-  Clock,
-  Filter,
+  Eye,
+  MapPin,
   RefreshCw,
   Search,
   UserCheck,
-  Users,
-  X,
-  Check,
-  Ban
+  X
 } from 'lucide-react';
-import { collection, onSnapshot, doc, setDoc, updateDoc, deleteDoc, addDoc, getDoc } from 'firebase/firestore';
+import { collection, onSnapshot } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
-import { GroupTeam, User, Role } from '../types';
+import { useApp } from '../context/AppContext';
+import { membershipService } from '../services/membershipService';
+import { formatMembershipTimestamp, toTimestampMillis } from '../utils/membershipAdmin';
+import { GroupTeam, Role, User } from '../types';
 import { AdminLayout } from '../components/admin/AdminLayout';
 
 type MembershipTab = 'pending' | 'active' | 'rejected';
 
 interface MembershipRecord {
-  id: string; // membershipId or unique key
+  id: string;
   deskId: string;
   deskName: string;
+  deskCategory: string;
+  deskRoom: string;
+  deskPolicy: string;
   uid: string;
   userName: string;
   userEmail: string;
   userRole: Role;
-  identifier: string; // regNumber or employeeId
+  identifier: string;
   department: string;
   status: 'pending' | 'active' | 'rejected';
-  requestedAt: string;
+  requestedAt: unknown;
+  reviewedAt?: unknown;
+  reviewedByName?: string;
+  rejectionReason?: string;
+  userProfile: User;
+  deskDetails: GroupTeam;
 }
 
-const formatMembershipDate = (isoString?: string): string => {
-  if (!isoString) return '—';
-  const ms = Date.parse(isoString);
-  if (Number.isNaN(ms)) return '—';
-  return new Date(ms).toLocaleDateString([], {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  });
-};
-
 export const AdminMembershipsPage: React.FC = () => {
+  const { currentUser } = useApp();
   const [desksMap, setDesksMap] = useState<Map<string, GroupTeam>>(new Map());
   const [usersMap, setUsersMap] = useState<Map<string, User>>(new Map());
   const [deskMembersDocs, setDeskMembersDocs] = useState<any[]>([]);
@@ -68,6 +67,9 @@ export const AdminMembershipsPage: React.FC = () => {
     record: MembershipRecord | null;
     action: 'approve' | 'reject';
   }>({ open: false, record: null, action: 'approve' });
+  const [rejectionReasonInput, setRejectionReasonInput] = useState('');
+
+  const [profileRecord, setProfileRecord] = useState<MembershipRecord | null>(null);
 
   useEffect(() => {
     setLoading(true);
@@ -140,11 +142,45 @@ export const AdminMembershipsPage: React.FC = () => {
     };
   }, [subscriptionNonce]);
 
-  // Aggregate memberships & requests into unified records
   const allRecords = useMemo(() => {
     const map = new Map<string, MembershipRecord>();
 
-    // 1. Process deskMembers documents
+    const makeRecord = (params: {
+      id: string;
+      desk: GroupTeam;
+      user: User;
+      uid: string;
+      status: 'pending' | 'active' | 'rejected';
+      requestedAt: unknown;
+      reviewedAt?: unknown;
+      reviewedByName?: string;
+      rejectionReason?: string;
+    }): MembershipRecord => {
+      const role: Role = params.user.role === 'faculty' ? 'faculty' : 'student';
+      return {
+        id: params.id,
+        deskId: params.desk.id,
+        deskName: params.desk.name || 'Official Desk',
+        deskCategory: params.desk.category || 'Official Desk',
+        deskRoom: params.desk.room || 'Campus Workspace',
+        deskPolicy: params.desk.joiningPolicy || 'open',
+        uid: params.uid,
+        userName: params.user.name || 'Unknown User',
+        userEmail: params.user.email || '',
+        userRole: role,
+        identifier: role === 'faculty' ? params.user.employeeId || '—' : params.user.regNumber || '—',
+        department: params.user.department || params.desk.department || '—',
+        status: params.status,
+        requestedAt: params.requestedAt,
+        reviewedAt: params.reviewedAt,
+        reviewedByName: params.reviewedByName,
+        rejectionReason: params.rejectionReason,
+        userProfile: params.user,
+        deskDetails: params.desk
+      };
+    };
+
+    // 1. Primary membership records in /deskMembers
     deskMembersDocs.forEach(m => {
       const deskId = String(m.deskId || '');
       const uid = String(m.uid || '');
@@ -152,29 +188,32 @@ export const AdminMembershipsPage: React.FC = () => {
 
       const desk = desksMap.get(deskId);
       const user = usersMap.get(uid);
-      if (!desk || !user) return; // skip orphaned records
+      if (!desk || !user) return;
+      if ((user as any).isDeleted === true || Boolean((user as any).deletedAt)) return;
 
       const status = m.status === 'rejected' ? 'rejected' : m.status === 'pending' ? 'pending' : 'active';
       const key = `${deskId}_${uid}`;
+      const userReqEntry = user.pendingMembershipRequests?.[deskId];
 
-      map.set(key, {
-        id: m.id || key,
-        deskId,
-        deskName: desk.name || 'Official Desk',
-        uid,
-        userName: user.name || 'Unknown User',
-        userEmail: user.email || '',
-        userRole: (user.role === 'faculty' ? 'faculty' : 'student'),
-        identifier: user.role === 'faculty' ? user.employeeId || '—' : user.regNumber || '—',
-        department: user.department || desk.department || '—',
-        status,
-        requestedAt: m.joinedAt || m.requestedAt || new Date().toISOString()
-      });
+      map.set(
+        key,
+        makeRecord({
+          id: m.id || key,
+          desk,
+          user,
+          uid,
+          status,
+          requestedAt: m.requestedAt || userReqEntry?.requestedAt || m.joinedAt,
+          reviewedAt: m.reviewedAt || m.approvedAt || m.rejectedAt || userReqEntry?.reviewedAt,
+          reviewedByName: m.approvedByName || m.rejectedByName,
+          rejectionReason: m.rejectionReason || userReqEntry?.rejectionReason
+        })
+      );
     });
 
-    // 2. Process pending/rejected requests stored in users/{uid}.pendingMembershipRequests or pendingDeskRequestIds
+    // 2. Pending / rejected requests stored on user docs
     usersMap.forEach((user, uid) => {
-      if (user.role === 'admin') return;
+      if (user.role === 'admin' || (user as any).isDeleted === true) return;
 
       const reqMap = user.pendingMembershipRequests;
       if (reqMap && typeof reqMap === 'object') {
@@ -185,20 +224,21 @@ export const AdminMembershipsPage: React.FC = () => {
 
           const key = `${deskId}_${uid}`;
           if (!map.has(key)) {
-            const status = reqVal.status === 'rejected' ? 'rejected' : reqVal.status === 'approved' ? 'active' : 'pending';
-            map.set(key, {
-              id: reqVal.requestId || key,
-              deskId,
-              deskName: desk.name || 'Official Desk',
-              uid,
-              userName: user.name || 'Unknown User',
-              userEmail: user.email || '',
-              userRole: user.role === 'faculty' ? 'faculty' : 'student',
-              identifier: user.role === 'faculty' ? user.employeeId || '—' : user.regNumber || '—',
-              department: user.department || desk.department || '—',
-              status,
-              requestedAt: reqVal.requestedAt || new Date().toISOString()
-            });
+            const status =
+              reqVal.status === 'rejected' ? 'rejected' : reqVal.status === 'approved' ? 'active' : 'pending';
+            map.set(
+              key,
+              makeRecord({
+                id: reqVal.requestId || key,
+                desk,
+                user,
+                uid,
+                status,
+                requestedAt: reqVal.requestedAt || user.updatedAt,
+                reviewedAt: reqVal.reviewedAt,
+                rejectionReason: reqVal.rejectionReason
+              })
+            );
           }
         });
       }
@@ -209,22 +249,45 @@ export const AdminMembershipsPage: React.FC = () => {
           if (!desk) return;
           const key = `${deskId}_${uid}`;
           if (!map.has(key)) {
-            map.set(key, {
-              id: key,
-              deskId,
-              deskName: desk.name || 'Official Desk',
-              uid,
-              userName: user.name || 'Unknown User',
-              userEmail: user.email || '',
-              userRole: user.role === 'faculty' ? 'faculty' : 'student',
-              identifier: user.role === 'faculty' ? user.employeeId || '—' : user.regNumber || '—',
-              department: user.department || desk.department || '—',
-              status: 'pending',
-              requestedAt: new Date().toISOString()
-            });
+            const isRejected =
+              Array.isArray(user.rejectedDeskRequestIds) && user.rejectedDeskRequestIds.includes(deskId);
+            map.set(
+              key,
+              makeRecord({
+                id: key,
+                desk,
+                user,
+                uid,
+                status: isRejected ? 'rejected' : 'pending',
+                requestedAt: user.updatedAt
+              })
+            );
           }
         });
       }
+    });
+
+    // 3. Fallback requests listed directly on desk.pendingRequests
+    desksMap.forEach((desk, deskId) => {
+      if (!Array.isArray(desk.pendingRequests)) return;
+      desk.pendingRequests.forEach(uid => {
+        const user = usersMap.get(uid);
+        if (!user || user.role === 'admin') return;
+        const key = `${deskId}_${uid}`;
+        if (!map.has(key)) {
+          map.set(
+            key,
+            makeRecord({
+              id: key,
+              desk,
+              user,
+              uid,
+              status: 'pending',
+              requestedAt: user.updatedAt || desk.updatedAt
+            })
+          );
+        }
+      });
     });
 
     return Array.from(map.values());
@@ -241,10 +304,14 @@ export const AdminMembershipsPage: React.FC = () => {
       else a.push(rec);
     });
 
+    const sortByRecency = (x: MembershipRecord, y: MembershipRecord) =>
+      (toTimestampMillis(y.reviewedAt) || toTimestampMillis(y.requestedAt)) -
+      (toTimestampMillis(x.reviewedAt) || toTimestampMillis(x.requestedAt));
+
     return {
-      pendingRecords: p.sort((x, y) => Date.parse(y.requestedAt) - Date.parse(x.requestedAt)),
-      activeRecords: a.sort((x, y) => Date.parse(y.requestedAt) - Date.parse(x.requestedAt)),
-      rejectedRecords: r.sort((x, y) => Date.parse(y.requestedAt) - Date.parse(x.requestedAt))
+      pendingRecords: p.sort(sortByRecency),
+      activeRecords: a.sort(sortByRecency),
+      rejectedRecords: r.sort(sortByRecency)
     };
   }, [allRecords]);
 
@@ -284,78 +351,66 @@ export const AdminMembershipsPage: React.FC = () => {
     });
   }, [currentTabRecords, searchQuery, roleFilter, selectedDeskFilter]);
 
+  const openConfirmModal = (record: MembershipRecord, action: 'approve' | 'reject') => {
+    if (actionProcessing) return;
+    setRejectionReasonInput('');
+    setConfirmModal({ open: true, record, action });
+  };
+
+  const closeConfirmModal = () => {
+    if (actionProcessing) return;
+    setRejectionReasonInput('');
+    setConfirmModal({ open: false, record: null, action: 'approve' });
+  };
+
   const handleProcessRequest = async (record: MembershipRecord, approve: boolean) => {
-    const membershipId = `${record.deskId}_${record.uid}`;
-    setActionProcessing(record.id);
+    if (actionProcessing) return;
+    const membershipKey = `${record.deskId}_${record.uid}`;
+    setActionProcessing(membershipKey);
     setActionBanner(null);
 
+    const adminUid = auth.currentUser?.uid || currentUser.id;
+    const adminName = currentUser.name?.trim() || auth.currentUser?.email || 'Administrator';
+
     try {
-      const now = new Date().toISOString();
-      const newStatus = approve ? 'active' : 'rejected';
-
-      // 1. Update /deskMembers document
-      await setDoc(
-        doc(db, 'deskMembers', membershipId),
-        {
+      if (approve) {
+        await membershipService.approveDeskMembershipRequest({
           deskId: record.deskId,
+          deskName: record.deskName,
           uid: record.uid,
+          userName: record.userName,
           role: record.userRole,
-          status: newStatus,
-          joinedAt: approve ? now : undefined,
-          reviewedAt: now
-        },
-        { merge: true }
-      );
-
-      // 2. Update user document
-      const userRef = doc(db, 'users', record.uid);
-      const userSnap = await getDoc(userRef);
-      if (userSnap.exists()) {
-        const userData = userSnap.data();
-        const pendingReqs = userData.pendingMembershipRequests || {};
-        if (pendingReqs[record.deskId]) {
-          pendingReqs[record.deskId].status = approve ? 'approved' : 'rejected';
-          pendingReqs[record.deskId].reviewedAt = now;
-        }
-
-        const pendingList = Array.isArray(userData.pendingDeskRequestIds)
-          ? userData.pendingDeskRequestIds.filter((id: string) => id !== record.deskId)
-          : [];
-        const rejectedList = Array.isArray(userData.rejectedDeskRequestIds)
-          ? Array.from(new Set([...userData.rejectedDeskRequestIds, record.deskId]))
-          : [record.deskId];
-
-        await updateDoc(userRef, {
-          pendingMembershipRequests: pendingReqs,
-          pendingDeskRequestIds: pendingList,
-          ...(approve ? {} : { rejectedDeskRequestIds: rejectedList }),
-          updatedAt: now
+          adminUid,
+          adminName,
+          requestedAt: record.requestedAt
+        });
+        setActionBanner({
+          type: 'success',
+          text: `Successfully approved ${record.userName} for "${record.deskName}".`
+        });
+      } else {
+        await membershipService.rejectDeskMembershipRequest({
+          deskId: record.deskId,
+          deskName: record.deskName,
+          uid: record.uid,
+          userName: record.userName,
+          role: record.userRole,
+          adminUid,
+          adminName,
+          requestedAt: record.requestedAt,
+          rejectionReason: rejectionReasonInput.trim() || undefined
+        });
+        setActionBanner({
+          type: 'success',
+          text: `Rejected join request for ${record.userName}.`
         });
       }
 
-      // 3. Record activity log
-      const adminName = auth.currentUser?.email || 'Administrator';
-      await addDoc(collection(db, 'activityLogs'), {
-        action: approve ? 'Approved Desk Membership' : 'Rejected Desk Membership',
-        target: `${record.userName} (${record.deskName})`,
-        summary: `Administrator ${adminName} ${approve ? 'approved' : 'rejected'} ${record.userName} for desk ${record.deskName}.`,
-        deskId: record.deskId,
-        deskName: record.deskName,
-        actorUid: auth.currentUser?.uid || 'admin',
-        userName: adminName,
-        userAvatar: '',
-        category: 'admin',
-        createdAt: now,
-        timestamp: now
-      });
-
-      setActionBanner({
-        type: 'success',
-        text: approve
-          ? `Successfully approved ${record.userName} for "${record.deskName}".`
-          : `Rejected join request for ${record.userName}.`
-      });
+      setRejectionReasonInput('');
       setConfirmModal({ open: false, record: null, action: 'approve' });
+      if (profileRecord && profileRecord.deskId === record.deskId && profileRecord.uid === record.uid) {
+        setProfileRecord(null);
+      }
     } catch (err: any) {
       console.warn('[AdminMemberships] Failed to process request:', err);
       setActionBanner({
@@ -380,7 +435,7 @@ export const AdminMembershipsPage: React.FC = () => {
               Desk Membership Requests & Governance
             </h2>
             <p className="text-xs sm:text-sm text-slate-600">
-              Review and resolve student and faculty join requests for official institutional desks.
+              Review applicant profiles, verify desk policies, and atomically approve or reject membership requests.
             </p>
           </div>
 
@@ -443,7 +498,6 @@ export const AdminMembershipsPage: React.FC = () => {
         {/* Tabs & Search Toolbar */}
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
-            {/* Tabs */}
             <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-xl w-full sm:w-auto overflow-x-auto">
               <button
                 type="button"
@@ -485,7 +539,6 @@ export const AdminMembershipsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Search & Filters */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="relative">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
@@ -525,7 +578,7 @@ export const AdminMembershipsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Membership Table */}
+        {/* Membership List */}
         {loading ? (
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-3">
             {[0, 1, 2, 3].map(i => (
@@ -549,17 +602,22 @@ export const AdminMembershipsPage: React.FC = () => {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200/80 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    <th className="py-3.5 px-5">User</th>
-                    <th className="py-3.5 px-4">Desk Name</th>
+                    <th className="py-3.5 px-5">Applicant</th>
+                    <th className="py-3.5 px-4">Requested Desk</th>
                     <th className="py-3.5 px-4">Role & ID</th>
                     <th className="py-3.5 px-4">Department</th>
-                    <th className="py-3.5 px-4">Requested At</th>
+                    <th className="py-3.5 px-4">
+                      {activeTab === 'pending' ? 'Requested At' : activeTab === 'active' ? 'Approved At' : 'Reviewed At'}
+                    </th>
                     <th className="py-3.5 px-5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredRecords.map(rec => {
-                    const isProcessing = actionProcessing === rec.id;
+                    const rowKey = `${rec.deskId}_${rec.uid}`;
+                    const isProcessing = actionProcessing === rowKey;
+                    const displayDate =
+                      activeTab === 'pending' ? rec.requestedAt : rec.reviewedAt || rec.requestedAt;
 
                     return (
                       <tr key={rec.id} className="hover:bg-slate-50/70 transition-colors">
@@ -569,8 +627,11 @@ export const AdminMembershipsPage: React.FC = () => {
                         </td>
 
                         <td className="py-3.5 px-4">
-                          <span className="text-xs font-bold text-[#2563EB] bg-blue-50 px-2.5 py-1 rounded-md">
+                          <span className="inline-block text-xs font-bold text-[#2563EB] bg-blue-50 px-2.5 py-1 rounded-md">
                             {rec.deskName}
+                          </span>
+                          <span className="block text-[11px] text-slate-500 mt-0.5">
+                            {rec.deskCategory} · <span className="capitalize">{rec.deskPolicy}</span>
                           </span>
                         </td>
 
@@ -583,43 +644,59 @@ export const AdminMembershipsPage: React.FC = () => {
                           {rec.department}
                         </td>
 
-                        <td className="py-3.5 px-4 whitespace-nowrap text-xs text-slate-500 tabular-nums">
-                          {formatMembershipDate(rec.requestedAt)}
+                        <td className="py-3.5 px-4 text-xs text-slate-500 tabular-nums">
+                          <div>{formatMembershipTimestamp(displayDate)}</div>
+                          {rec.status === 'rejected' && rec.rejectionReason && (
+                            <div className="text-[11px] text-rose-700 font-medium mt-0.5 max-w-[200px] truncate" title={rec.rejectionReason}>
+                              Reason: {rec.rejectionReason}
+                            </div>
+                          )}
                         </td>
 
                         <td className="py-3.5 px-5 text-right whitespace-nowrap">
-                          {activeTab === 'pending' ? (
-                            <div className="inline-flex items-center gap-2">
-                              <button
-                                type="button"
-                                disabled={isProcessing}
-                                onClick={() => setConfirmModal({ open: true, record: rec, action: 'approve' })}
-                                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Approve</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isProcessing}
-                                onClick={() => setConfirmModal({ open: true, record: rec, action: 'reject' })}
-                                className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                              >
-                                <Ban className="w-3.5 h-3.5" />
-                                <span>Reject</span>
-                              </button>
-                            </div>
-                          ) : (
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold ${
-                                rec.status === 'active'
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
-                              }`}
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setProfileRecord(rec)}
+                              className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#14264B] text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                             >
-                              {rec.status === 'active' ? 'Approved & Active' : 'Rejected'}
-                            </span>
-                          )}
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>Profile</span>
+                            </button>
+
+                            {activeTab === 'pending' ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(actionProcessing)}
+                                  onClick={() => openConfirmModal(rec, 'approve')}
+                                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>{isProcessing ? 'Saving...' : 'Approve'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(actionProcessing)}
+                                  onClick={() => openConfirmModal(rec, 'reject')}
+                                  className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <Ban className="w-3.5 h-3.5" />
+                                  <span>Reject</span>
+                                </button>
+                              </>
+                            ) : (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold ${
+                                  rec.status === 'active'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                }`}
+                              >
+                                {rec.status === 'active' ? 'Approved & Active' : 'Rejected'}
+                              </span>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -631,7 +708,8 @@ export const AdminMembershipsPage: React.FC = () => {
             {/* Mobile & Tablet Cards */}
             <div className="lg:hidden space-y-3">
               {filteredRecords.map(rec => {
-                const isProcessing = actionProcessing === rec.id;
+                const displayDate =
+                  activeTab === 'pending' ? rec.requestedAt : rec.reviewedAt || rec.requestedAt;
 
                 return (
                   <article key={rec.id} className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 space-y-3">
@@ -658,33 +736,56 @@ export const AdminMembershipsPage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between pt-1">
+                    {rec.status === 'rejected' && rec.rejectionReason && (
+                      <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-100 text-xs text-rose-800">
+                        <span className="font-bold">Reason:</span> {rec.rejectionReason}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <span className="text-[11px] text-slate-400 tabular-nums">
-                        {formatMembershipDate(rec.requestedAt)}
+                        {formatMembershipTimestamp(displayDate)}
                       </span>
 
-                      {activeTab === 'pending' ? (
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={isProcessing}
-                            onClick={() => setConfirmModal({ open: true, record: rec, action: 'approve' })}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setProfileRecord(rec)}
+                          className="px-3 py-1.5 rounded-xl bg-slate-100 text-[#14264B] text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Profile</span>
+                        </button>
+
+                        {activeTab === 'pending' ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={Boolean(actionProcessing)}
+                              onClick={() => openConfirmModal(rec, 'approve')}
+                              className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(actionProcessing)}
+                              onClick={() => openConfirmModal(rec, 'reject')}
+                              className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        ) : (
+                          <span
+                            className={`px-2.5 py-1 rounded-md text-xs font-bold ${
+                              rec.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                            }`}
                           >
-                            Approve
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isProcessing}
-                            onClick={() => setConfirmModal({ open: true, record: rec, action: 'reject' })}
-                            className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer"
-                          >
-                            Reject
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-xs font-bold text-slate-600 capitalize">{rec.status}</span>
-                      )}
+                            {rec.status === 'active' ? 'Active' : 'Rejected'}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </article>
                 );
@@ -694,12 +795,158 @@ export const AdminMembershipsPage: React.FC = () => {
         )}
       </div>
 
+      {/* Applicant Profile & Desk Preview Drawer */}
+      {profileRecord && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
+            onClick={() => setProfileRecord(null)}
+          />
+          <aside className="relative w-full max-w-md bg-white h-full border-l border-slate-200 shadow-2xl flex flex-col z-10 p-6 overflow-y-auto">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+              <h3 className="text-base font-extrabold text-[#14264B]">Applicant & Desk Review</h3>
+              <button
+                type="button"
+                onClick={() => setProfileRecord(null)}
+                aria-label="Close applicant profile"
+                className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="py-5 space-y-5 flex-1">
+              <div className="flex items-center gap-4">
+                {profileRecord.userProfile.avatar ? (
+                  <img
+                    src={profileRecord.userProfile.avatar}
+                    alt={profileRecord.userName}
+                    className="w-16 h-16 rounded-2xl object-cover border border-slate-200 shrink-0"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-2xl bg-[#2563EB] text-white text-xl font-bold flex items-center justify-center shrink-0">
+                    {(profileRecord.userName || 'U')[0]?.toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <h4 className="text-lg font-extrabold text-[#14264B] truncate">{profileRecord.userName}</h4>
+                  <p className="text-xs text-slate-500 truncate">{profileRecord.userEmail}</p>
+                  <span className="inline-block mt-1 px-2.5 py-0.5 rounded-md bg-blue-50 text-[#2563EB] text-[10px] font-bold uppercase tracking-wider">
+                    {profileRecord.userRole}
+                  </span>
+                </div>
+              </div>
+
+              {/* Applicant Details */}
+              <div className="bg-slate-50 rounded-2xl p-4 border border-slate-100 space-y-2.5 text-xs">
+                <div className="font-extrabold text-[#14264B] uppercase tracking-wider text-[10px]">
+                  Applicant Profile
+                </div>
+                <div className="flex justify-between py-1 border-b border-slate-200/60">
+                  <span className="text-slate-500">
+                    {profileRecord.userRole === 'faculty' ? 'Faculty ID' : 'Registration No'}
+                  </span>
+                  <span className="font-mono font-bold text-[#14264B]">{profileRecord.identifier}</span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-slate-200/60">
+                  <span className="text-slate-500">Department</span>
+                  <span className="font-bold text-[#14264B]">{profileRecord.department}</span>
+                </div>
+                {profileRecord.userProfile.year && (
+                  <div className="flex justify-between py-1 border-b border-slate-200/60">
+                    <span className="text-slate-500">Academic Year</span>
+                    <span className="font-bold text-[#14264B]">{profileRecord.userProfile.year}</span>
+                  </div>
+                )}
+                {profileRecord.userProfile.designation && (
+                  <div className="flex justify-between py-1 border-b border-slate-200/60">
+                    <span className="text-slate-500">Designation</span>
+                    <span className="font-bold text-[#14264B]">{profileRecord.userProfile.designation}</span>
+                  </div>
+                )}
+                {profileRecord.userProfile.phone && (
+                  <div className="flex justify-between py-1 border-b border-slate-200/60">
+                    <span className="text-slate-500">Phone</span>
+                    <span className="font-bold text-[#14264B]">{profileRecord.userProfile.phone}</span>
+                  </div>
+                )}
+                <div className="flex justify-between py-1">
+                  <span className="text-slate-500">Requested At</span>
+                  <span className="font-semibold text-slate-700 tabular-nums">
+                    {formatMembershipTimestamp(profileRecord.requestedAt)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Requested Desk Details */}
+              <div className="bg-blue-50/50 rounded-2xl p-4 border border-blue-100 space-y-2 text-xs">
+                <div className="flex items-center gap-1.5 font-extrabold text-[#2563EB] uppercase tracking-wider text-[10px]">
+                  <Building2 className="w-3.5 h-3.5" />
+                  <span>Requested Official Desk</span>
+                </div>
+                <div className="text-sm font-extrabold text-[#14264B]">{profileRecord.deskName}</div>
+                <p className="text-slate-600 leading-relaxed">{profileRecord.deskDetails.description}</p>
+                <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-slate-600">
+                  <span>Category: <strong className="text-[#14264B]">{profileRecord.deskCategory}</strong></span>
+                  <span className="capitalize">Policy: <strong className="text-[#14264B]">{profileRecord.deskPolicy}</strong></span>
+                  {profileRecord.deskDetails.room && (
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="w-3 h-3 text-[#2563EB]" />
+                      {profileRecord.deskDetails.room}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {profileRecord.rejectionReason && (
+                <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1">
+                  <span className="font-extrabold">Rejection Reason</span>
+                  <p>{profileRecord.rejectionReason}</p>
+                </div>
+              )}
+            </div>
+
+            <div className="pt-4 border-t border-slate-100 flex items-center gap-2">
+              {profileRecord.status === 'pending' && (
+                <>
+                  <button
+                    type="button"
+                    disabled={Boolean(actionProcessing)}
+                    onClick={() => openConfirmModal(profileRecord, 'approve')}
+                    className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    Approve Request
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(actionProcessing)}
+                    onClick={() => openConfirmModal(profileRecord, 'reject')}
+                    className="flex-1 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    Reject Request
+                  </button>
+                </>
+              )}
+              {profileRecord.status !== 'pending' && (
+                <button
+                  type="button"
+                  onClick={() => setProfileRecord(null)}
+                  className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#14264B] text-xs font-bold cursor-pointer"
+                >
+                  Close Review
+                </button>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
       {/* Confirmation Modal */}
       {confirmModal.open && confirmModal.record && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
             className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
-            onClick={() => setConfirmModal({ open: false, record: null, action: 'approve' })}
+            onClick={closeConfirmModal}
           />
           <div className="relative bg-white rounded-3xl shadow-xl border border-slate-100 max-w-md w-full p-6 sm:p-7 space-y-5 z-10 text-center">
             <div
@@ -715,15 +962,34 @@ export const AdminMembershipsPage: React.FC = () => {
                 {confirmModal.action === 'approve' ? 'Approve Membership Request?' : 'Reject Membership Request?'}
               </h3>
               <p className="text-xs sm:text-sm text-slate-600">
-                You are about to {confirmModal.action} <span className="font-bold text-[#14264B]">{confirmModal.record.userName}</span> for desk <span className="font-bold text-[#2563EB]">{confirmModal.record.deskName}</span>.
+                You are about to {confirmModal.action}{' '}
+                <span className="font-bold text-[#14264B]">{confirmModal.record.userName}</span> for desk{' '}
+                <span className="font-bold text-[#2563EB]">{confirmModal.record.deskName}</span>.
               </p>
             </div>
+
+            {confirmModal.action === 'reject' && (
+              <div className="text-left space-y-1.5">
+                <label htmlFor="membership-rejection-reason" className="block text-xs font-bold text-slate-700">
+                  Rejection Reason <span className="text-slate-400 font-medium">(Optional)</span>
+                </label>
+                <textarea
+                  id="membership-rejection-reason"
+                  rows={3}
+                  value={rejectionReasonInput}
+                  onChange={e => setRejectionReasonInput(e.target.value)}
+                  placeholder="Provide an optional note explaining why the request was declined..."
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-400"
+                />
+              </div>
+            )}
 
             <div className="flex items-center justify-center gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setConfirmModal({ open: false, record: null, action: 'approve' })}
-                className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+                disabled={Boolean(actionProcessing)}
+                onClick={closeConfirmModal}
+                className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -731,11 +997,15 @@ export const AdminMembershipsPage: React.FC = () => {
                 type="button"
                 disabled={Boolean(actionProcessing)}
                 onClick={() => handleProcessRequest(confirmModal.record!, confirmModal.action === 'approve')}
-                className={`px-5 py-2.5 rounded-xl text-white font-bold text-xs cursor-pointer ${
+                className={`px-5 py-2.5 rounded-xl text-white font-bold text-xs cursor-pointer disabled:opacity-50 ${
                   confirmModal.action === 'approve' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
                 }`}
               >
-                {actionProcessing ? 'Processing...' : confirmModal.action === 'approve' ? 'Confirm Approval' : 'Confirm Rejection'}
+                {actionProcessing
+                  ? 'Processing...'
+                  : confirmModal.action === 'approve'
+                  ? 'Confirm Approval'
+                  : 'Confirm Rejection'}
               </button>
             </div>
           </div>

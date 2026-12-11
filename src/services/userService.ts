@@ -2,15 +2,18 @@ import {
   doc,
   getDoc,
   setDoc,
+  updateDoc,
   onSnapshot,
   collection,
   getDocs,
   query,
   where,
+  addDoc,
   Unsubscribe
 } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { User } from '../types';
+import { buildUserGovernanceUpdate, UserRestrictionsInput } from '../utils/adminGovernance';
 
 const stripUndefined = <T extends Record<string, any>>(obj: T): Partial<T> => {
   const cleaned: Record<string, any> = {};
@@ -33,7 +36,12 @@ const IMMUTABLE_PROFILE_KEYS = new Set([
   'deletedAt',
   'deletedBy',
   'rejectedDeskRequestIds',
-  'pendingMembershipRequests'
+  'pendingMembershipRequests',
+  'accountStatus',
+  'isDisabled',
+  'deactivatedAt',
+  'deactivatedBy',
+  'restrictions'
 ]);
 
 export const isValidExternalProfileUrl = (value: string): boolean => {
@@ -127,9 +135,10 @@ export const userService = {
     fields: Partial<User>,
     options?: { throwOnError?: boolean; preserveProfileCompleted?: boolean }
   ): Promise<void> {
+    const preserveCompleted = options?.preserveProfileCompleted !== false;
     const cleanFields = stripUndefined({
       ...fields,
-      ...(options?.preserveProfileCompleted ? {} : { profileCompleted: fields.profileCompleted ?? true }),
+      ...(preserveCompleted ? {} : { profileCompleted: fields.profileCompleted ?? true }),
       updatedAt: new Date().toISOString()
     });
 
@@ -177,5 +186,65 @@ export const userService = {
       });
       return [];
     }
+  },
+
+  async adminUpdateUserGovernance(params: {
+    uid: string;
+    userName: string;
+    adminUid: string;
+    adminName: string;
+    accountStatus?: 'active' | 'deactivated';
+    restrictions?: UserRestrictionsInput;
+  }): Promise<void> {
+    const activeAdminUid = auth.currentUser?.uid || params.adminUid;
+    if (!activeAdminUid) {
+      throw new Error('Administrator session required to update user account governance.');
+    }
+    if (!params.uid) {
+      throw new Error('Target user ID is required.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const updatePayload = buildUserGovernanceUpdate({
+      adminUid: activeAdminUid,
+      nowIso,
+      accountStatus: params.accountStatus,
+      restrictions: params.restrictions
+    });
+
+    await updateDoc(doc(db, 'users', params.uid), updatePayload);
+
+    const cleanAdminName = params.adminName.trim() || 'Administrator';
+    const actionLabel =
+      params.accountStatus === 'deactivated'
+        ? 'Deactivated User Account'
+        : params.accountStatus === 'active'
+        ? 'Activated User Account'
+        : 'Updated User Restrictions';
+
+    const restrictionParts: string[] = [];
+    if (params.restrictions?.deskJoinRestricted) restrictionParts.push('Desk Joining Restricted');
+    if (params.restrictions?.messagingRestricted) restrictionParts.push('Messaging Restricted');
+    const summaryText =
+      params.accountStatus === 'deactivated'
+        ? `${cleanAdminName} deactivated user account for ${params.userName}.`
+        : params.accountStatus === 'active'
+        ? `${cleanAdminName} reactivated user account for ${params.userName}.`
+        : restrictionParts.length > 0
+        ? `${cleanAdminName} applied restrictions (${restrictionParts.join(', ')}) to ${params.userName}.`
+        : `${cleanAdminName} cleared account restrictions for ${params.userName}.`;
+
+    await addDoc(collection(db, 'activityLogs'), {
+      action: actionLabel,
+      target: params.userName,
+      summary: summaryText,
+      targetUid: params.uid,
+      actorUid: activeAdminUid,
+      userName: cleanAdminName,
+      userAvatar: '',
+      category: 'security',
+      createdAt: nowIso,
+      timestamp: nowIso
+    });
   }
 };

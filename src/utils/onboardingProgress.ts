@@ -163,6 +163,19 @@ export function hasSavedFacultyTimetable(
   return Boolean(user.timetableCompleted === true && user.timetableStatus === 'FINALIZED');
 }
 
+export function hasSavedAdditionalProfileFields(user: Partial<User>): boolean {
+  return Boolean(
+    user.phone?.trim() ||
+      user.whatsappNumber?.trim() ||
+      user.linkedinUrl?.trim() ||
+      user.githubUrl?.trim() ||
+      user.bio?.trim() ||
+      (Array.isArray(user.skills) && user.skills.length > 0) ||
+      (Array.isArray(user.interests) && user.interests.length > 0) ||
+      (Array.isArray(user.areasOfExpertise) && user.areasOfExpertise.length > 0)
+  );
+}
+
 export function hasCompletedRequiredProfile(
   user: Partial<User>,
   hasFinalizedTimetable: boolean = false
@@ -170,34 +183,31 @@ export function hasCompletedRequiredProfile(
   if (user.profileCompleted === true) {
     return true;
   }
+
+  const hasCoreIdentity = Boolean(user.name?.trim()) && Boolean(user.department?.trim());
+
+  // Users with finalized timetables or completed onboarding must never be kicked back to Step 2
+  if (hasCoreIdentity && (hasFinalizedTimetable || user.onboardingCompleted === true)) {
+    return true;
+  }
+
+  // Explicit incomplete marker (including saved draft progress) keeps user on Step 2 until submitted
   if (user.profileCompleted === false) {
     return false;
   }
 
-  // Legacy users with missing `profileCompleted` field: inspect actual saved profile/timetable data
-  if (hasFinalizedTimetable && Boolean(user.name?.trim()) && Boolean(user.department?.trim())) {
+  // Legacy users with missing `profileCompleted` field: inspect actual saved profile data
+  if (!hasCoreIdentity) return false;
+
+  if (hasSavedAdditionalProfileFields(user)) {
     return true;
   }
 
-  const hasCoreIdentity = Boolean(user.name?.trim()) && Boolean(user.department?.trim());
-  if (!hasCoreIdentity) return false;
-
   if (user.role === 'faculty') {
-    return Boolean(
-      user.employeeId?.trim() ||
-        user.designation?.trim() ||
-        user.phone?.trim() ||
-        user.bio?.trim()
-    );
+    return Boolean(user.employeeId?.trim() || user.designation?.trim());
   }
 
-  return Boolean(
-    user.regNumber?.trim() ||
-      user.year?.trim() ||
-      user.phone?.trim() ||
-      user.bio?.trim() ||
-      (Array.isArray(user.skills) && user.skills.length > 0)
-  );
+  return Boolean(user.regNumber?.trim() || user.year?.trim());
 }
 
 export function resolveOnboardingStep(

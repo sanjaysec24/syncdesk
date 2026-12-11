@@ -1,16 +1,22 @@
 import {
   collection,
   doc,
-  getDocs,
   setDoc,
   updateDoc,
   deleteDoc,
   onSnapshot,
   query,
   orderBy,
+  where,
   addDoc
 } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
+import { Role } from '../types';
+import {
+  buildAnnouncementCreatePayload,
+  buildAnnouncementUpdatePayload,
+  filterVisibleAnnouncementsForRole
+} from '../utils/announcementAdmin';
 
 export interface AnnouncementItem {
   id: string;
@@ -32,8 +38,9 @@ export const announcementService = {
     onData: (items: AnnouncementItem[]) => void,
     onError: (error: Error) => void
   ): () => void {
+    let fallbackUnsub: (() => void) | null = null;
     const q = query(collection(db, 'announcements'), orderBy('createdAt', 'desc'));
-    return onSnapshot(
+    const unsub = onSnapshot(
       q,
       snapshot => {
         const items = snapshot.docs.map(d => ({
@@ -44,21 +51,49 @@ export const announcementService = {
       },
       err => {
         console.warn('[AnnouncementService] Failed to subscribe to /announcements:', err);
-        // Fallback to un-ordered query if index is building
         const fallbackQuery = collection(db, 'announcements');
-        return onSnapshot(
+        fallbackUnsub = onSnapshot(
           fallbackQuery,
           fallbackSnap => {
-            const items = fallbackSnap.docs.map(d => ({
-              id: d.id,
-              ...d.data()
-            } as AnnouncementItem)).sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+            const items = fallbackSnap.docs
+              .map(d => ({
+                id: d.id,
+                ...d.data()
+              } as AnnouncementItem))
+              .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
             onData(items);
           },
           fallbackErr => {
             onError(fallbackErr);
           }
         );
+      }
+    );
+
+    return () => {
+      unsub();
+      fallbackUnsub?.();
+    };
+  },
+
+  subscribeToPublishedAnnouncementsForRole(
+    role: Role,
+    onData: (items: AnnouncementItem[]) => void,
+    onError?: (error: Error) => void
+  ): () => void {
+    const q = query(collection(db, 'announcements'), where('status', '==', 'published'));
+    return onSnapshot(
+      q,
+      snapshot => {
+        const raw = snapshot.docs.map(d => ({
+          id: d.id,
+          ...d.data()
+        } as AnnouncementItem));
+        onData(filterVisibleAnnouncementsForRole(raw, role));
+      },
+      err => {
+        console.warn('[AnnouncementService] Failed to load published announcements:', err);
+        onError?.(err);
       }
     );
   },
@@ -70,26 +105,17 @@ export const announcementService = {
     const now = new Date().toISOString();
     const uid = auth.currentUser?.uid || 'admin';
     const docRef = doc(collection(db, 'announcements'));
+    const cleanActor = actorName.trim() || 'Administrator';
 
-    const item: AnnouncementItem = {
-      id: docRef.id,
-      ...payload,
-      authorName: actorName.trim() || 'Administrator',
-      authorUid: uid,
-      createdAt: now,
-      updatedAt: now,
-      publishedAt: payload.status === 'published' ? now : undefined
-    };
-
+    const item = buildAnnouncementCreatePayload(payload, docRef.id, cleanActor, uid, now);
     await setDoc(docRef, item);
 
-    // Also record activity log
     await addDoc(collection(db, 'activityLogs'), {
-      action: 'Created Announcement',
+      action: item.status === 'published' ? 'Published Announcement' : 'Created Announcement',
       target: item.title,
-      summary: `Administrator ${actorName} created announcement "${item.title}".`,
+      summary: `Administrator ${cleanActor} created announcement "${item.title}" (${item.status}).`,
       actorUid: uid,
-      userName: actorName,
+      userName: cleanActor,
       userAvatar: '',
       category: 'admin',
       createdAt: now,
@@ -107,23 +133,26 @@ export const announcementService = {
     const now = new Date().toISOString();
     const uid = auth.currentUser?.uid || 'admin';
     const ref = doc(db, 'announcements', id);
+    const cleanActor = actorName.trim() || 'Administrator';
 
-    const updateData: any = {
-      ...payload,
-      updatedAt: now
-    };
-    if (payload.status === 'published') {
-      updateData.publishedAt = now;
-    }
-
+    const updateData = buildAnnouncementUpdatePayload(payload, now);
     await updateDoc(ref, updateData);
 
+    const actionLabel =
+      payload.status === 'published'
+        ? 'Published Announcement'
+        : payload.status === 'archived'
+        ? 'Archived Announcement'
+        : payload.status === 'draft'
+        ? 'Unpublished Announcement'
+        : 'Updated Announcement';
+
     await addDoc(collection(db, 'activityLogs'), {
-      action: 'Updated Announcement',
+      action: actionLabel,
       target: payload.title || id,
-      summary: `Administrator ${actorName} updated announcement.`,
+      summary: `Administrator ${cleanActor} updated announcement (${actionLabel}).`,
       actorUid: uid,
-      userName: actorName,
+      userName: cleanActor,
       userAvatar: '',
       category: 'admin',
       createdAt: now,
@@ -134,14 +163,15 @@ export const announcementService = {
   async deleteAnnouncement(id: string, title: string, actorName: string): Promise<void> {
     const now = new Date().toISOString();
     const uid = auth.currentUser?.uid || 'admin';
+    const cleanActor = actorName.trim() || 'Administrator';
     await deleteDoc(doc(db, 'announcements', id));
 
     await addDoc(collection(db, 'activityLogs'), {
       action: 'Deleted Announcement',
       target: title,
-      summary: `Administrator ${actorName} deleted announcement "${title}".`,
+      summary: `Administrator ${cleanActor} deleted announcement "${title}".`,
       actorUid: uid,
-      userName: actorName,
+      userName: cleanActor,
       userAvatar: '',
       category: 'admin',
       createdAt: now,

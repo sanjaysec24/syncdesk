@@ -5,6 +5,7 @@ import { auth } from '../lib/firebase';
 import {
   availabilityService,
   deskService,
+  groupService,
   membershipService
 } from '../services';
 import {
@@ -18,10 +19,16 @@ import {
   TimetableSlotMeta
 } from '../services/availabilityService';
 import { DayOfWeek, GroupTeam, Role, User } from '../types';
+import {
+  filterGroupsForDesk,
+  isGroupApproved,
+  isGroupArchivedOrSuspended
+} from '../utils/groupGovernance';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { BackButton } from '../components/common/BackButton';
 import { UserAvatar } from '../components/common/UserAvatar';
+import { GroupAvatarBadge } from '../components/groups/GroupAvatarBadge';
 import {
   Users,
   GraduationCap,
@@ -32,10 +39,6 @@ import {
   ChevronRight,
   ArrowLeft,
   Activity,
-  Award,
-  Star,
-  Code,
-  Calendar,
   Building2,
   X,
   Clock,
@@ -642,11 +645,11 @@ const LiveAvailabilityCard: React.FC<LiveAvailabilityCardProps> = ({
 
 export const WorkspacePage: React.FC = () => {
   const { deskId } = useParams<{ deskId: string }>();
-  const { groups, currentUser, chatMessages, sendChatMessage, updateUserProfile } = useApp();
+  const { currentUser, verifiedAdminTier, chatMessages, sendChatMessage, updateUserProfile } = useApp();
   const navigate = useNavigate();
 
   const activeUid = auth.currentUser?.uid || currentUser.id;
-  const isAdmin = currentUser.role === 'admin';
+  const isAdmin = currentUser.role === 'admin' && Boolean(verifiedAdminTier);
 
   const [officialDesk, setOfficialDesk] = useState<GroupTeam | null>(null);
   const [deskLoaded, setDeskLoaded] = useState(!deskId);
@@ -654,6 +657,7 @@ export const WorkspacePage: React.FC = () => {
   const [activeMembershipDeskIds, setActiveMembershipDeskIds] = useState<string[]>([]);
   const [membershipLoaded, setMembershipLoaded] = useState(!deskId);
   const [memberCountsByDeskId, setMemberCountsByDeskId] = useState<Record<string, number>>({});
+  const [deskGroupsList, setDeskGroupsList] = useState<GroupTeam[]>([]);
   const [workspaceError, setWorkspaceError] = useState('');
 
   // Real-time desk members & availability state
@@ -749,8 +753,8 @@ export const WorkspacePage: React.FC = () => {
       const firstJoined = fallbackOfficialDesks.find(d => activeMembershipDeskIds.includes(d.id));
       return firstJoined || fallbackOfficialDesks[0];
     }
-    return groups[0] || null;
-  }, [deskId, officialDesk, fallbackOfficialDesks, activeMembershipDeskIds, groups]);
+    return null;
+  }, [deskId, officialDesk, fallbackOfficialDesks, activeMembershipDeskIds]);
 
   const effectiveDeskId = deskId || currentDesk?.id || '';
 
@@ -928,6 +932,53 @@ export const WorkspacePage: React.FC = () => {
           (Array.isArray(currentDesk.members) && currentDesk.members.includes(activeUid)))
     );
 
+  useEffect(() => {
+    if (!effectiveDeskId || !hasDeskAccess || !deskLoaded || !membershipLoaded) {
+      setDeskGroupsList([]);
+      return;
+    }
+
+    const unsubDeskGroups = groupService.subscribeToDeskGroups(
+      effectiveDeskId,
+      list => {
+        setDeskGroupsList(list);
+      },
+      () => {
+        setDeskGroupsList([]);
+      },
+      {
+        isAdmin,
+        viewerUid: activeUid
+      }
+    );
+
+    return () => unsubDeskGroups();
+  }, [effectiveDeskId, hasDeskAccess, deskLoaded, membershipLoaded, isAdmin, activeUid]);
+
+  const deskScopedGroups = useMemo(() => {
+    if (!effectiveDeskId) return [];
+    return filterGroupsForDesk(deskGroupsList, effectiveDeskId, activeUid, {
+      includeRejectedForCreator: true,
+      isAdmin
+    });
+  }, [deskGroupsList, effectiveDeskId, activeUid, isAdmin]);
+
+  const sidebarPrimaryGroups = useMemo(
+    () =>
+      deskScopedGroups.filter(
+        g => g.category !== 'Capstone Project' && g.category !== 'AICTE Idea Lab'
+      ),
+    [deskScopedGroups]
+  );
+
+  const sidebarTeamGroups = useMemo(
+    () =>
+      deskScopedGroups.filter(
+        g => g.category === 'Capstone Project' || g.category === 'AICTE Idea Lab'
+      ),
+    [deskScopedGroups]
+  );
+
   const handleToggleOwnStatus = async (nextStatus: User['status']) => {
     if (!activeUid || updatingOwnStatus) return;
     setUpdatingOwnStatus(true);
@@ -1082,9 +1133,10 @@ export const WorkspacePage: React.FC = () => {
               <span>{copied ? 'Copied Link!' : 'Copy invite link'}</span>
             </button>
 
-            {isAdmin && (
+            {hasDeskAccess && effectiveDeskId && (
               <button
-                onClick={() => navigate('/groups')}
+                type="button"
+                onClick={() => navigate(`/desks/${effectiveDeskId}/groups?create=1`)}
                 className="px-5 py-2.5 rounded-2xl bg-[#2166E8] hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-500/20 transition-all flex items-center gap-2 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
@@ -1151,52 +1203,106 @@ export const WorkspacePage: React.FC = () => {
             </div>
 
             <div className="space-y-2 pt-3 border-t border-slate-100">
-              <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider px-3">GROUPS</span>
+              <div className="flex items-center justify-between px-3">
+                <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">GROUPS</span>
+                <span className="text-[10px] font-bold text-slate-400">{sidebarPrimaryGroups.length}</span>
+              </div>
               <div className="space-y-1">
-                {isAdmin && (
+                {hasDeskAccess && effectiveDeskId && (
                   <button
-                    onClick={() => navigate(`/desks/${effectiveDeskId}/groups`)}
+                    type="button"
+                    onClick={() => navigate(`/desks/${effectiveDeskId}/groups?create=1`)}
                     className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-2xl text-xs font-bold text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>New group</span>
                   </button>
                 )}
-                <div className="flex items-center justify-between px-3.5 py-2 text-xs font-semibold text-slate-700">
-                  <div className="flex items-center gap-2.5"><Award className="w-4 h-4 text-amber-500" /><span>Coordinators</span></div>
-                  <span className="text-slate-400 text-xs">5</span>
-                </div>
-                <div className="flex items-center justify-between px-3.5 py-2 text-xs font-semibold text-slate-700">
-                  <div className="flex items-center gap-2.5"><Star className="w-4 h-4 text-purple-500" /><span>Ambassadors</span></div>
-                  <span className="text-slate-400 text-xs">8</span>
-                </div>
+                {sidebarPrimaryGroups.length === 0 ? (
+                  <p className="px-3.5 py-1.5 text-[11px] font-medium text-slate-400">
+                    No groups in this desk yet
+                  </p>
+                ) : (
+                  sidebarPrimaryGroups.slice(0, 6).map(g => {
+                    const count = g.membersCount || g.members?.length || 0;
+                    const pending = !isGroupApproved(g) && g.groupStatus !== 'rejected';
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => navigate(`/desks/${effectiveDeskId}/groups/${g.id}`)}
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-2xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer text-left gap-2"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <GroupAvatarBadge
+                            name={g.name}
+                            avatar={g.avatar}
+                            category={g.category}
+                            sizeClass="w-6 h-6"
+                            iconClass="w-3.5 h-3.5"
+                            roundedClass="rounded-lg"
+                          />
+                          <span className="truncate">{g.name}</span>
+                        </div>
+                        <span className="text-[11px] text-slate-400 shrink-0 tabular-nums">
+                          {pending ? 'Pending' : count}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
               </div>
             </div>
 
             <div className="space-y-2 pt-3 border-t border-slate-100">
-              <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider px-3">TEAMS</span>
+              <div className="flex items-center justify-between px-3">
+                <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">PROJECT TEAMS</span>
+                <span className="text-[10px] font-bold text-slate-400">{sidebarTeamGroups.length}</span>
+              </div>
               <div className="space-y-1">
-                {isAdmin && (
+                {hasDeskAccess && effectiveDeskId && (
                   <button
-                    onClick={() => navigate(`/desks/${effectiveDeskId}/groups`)}
+                    type="button"
+                    onClick={() => navigate(`/desks/${effectiveDeskId}/groups?create=1`)}
                     className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-2xl text-xs font-bold text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>New team</span>
                   </button>
                 )}
-                <div className="flex items-center justify-between px-3.5 py-2 text-xs font-semibold text-slate-700">
-                  <div className="flex items-center gap-2.5"><Code className="w-4 h-4 text-emerald-500" /><span>UI/UX Team</span></div>
-                  <span className="text-slate-400 text-xs">12</span>
-                </div>
-                <div className="flex items-center justify-between px-3.5 py-2 text-xs font-semibold text-slate-700">
-                  <div className="flex items-center gap-2.5"><Calendar className="w-4 h-4 text-pink-500" /><span>Event Team</span></div>
-                  <span className="text-slate-400 text-xs">15</span>
-                </div>
-                <div className="flex items-center justify-between px-3.5 py-2 text-xs font-semibold text-slate-700">
-                  <div className="flex items-center gap-2.5"><Code className="w-4 h-4 text-blue-500" /><span>Dev Team</span></div>
-                  <span className="text-slate-400 text-xs">18</span>
-                </div>
+                {sidebarTeamGroups.length === 0 ? (
+                  <p className="px-3.5 py-1.5 text-[11px] font-medium text-slate-400">
+                    No project teams yet
+                  </p>
+                ) : (
+                  sidebarTeamGroups.slice(0, 6).map(g => {
+                    const count = g.membersCount || g.members?.length || 0;
+                    const pending = !isGroupApproved(g) && g.groupStatus !== 'rejected';
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => navigate(`/desks/${effectiveDeskId}/groups/${g.id}`)}
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-2xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer text-left gap-2"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <GroupAvatarBadge
+                            name={g.name}
+                            avatar={g.avatar}
+                            category={g.category}
+                            sizeClass="w-6 h-6"
+                            iconClass="w-3.5 h-3.5"
+                            roundedClass="rounded-lg"
+                          />
+                          <span className="truncate">{g.name}</span>
+                        </div>
+                        <span className="text-[11px] text-slate-400 shrink-0 tabular-nums">
+                          {pending ? 'Pending' : count}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
               </div>
             </div>
           </div>
@@ -1337,23 +1443,80 @@ export const WorkspacePage: React.FC = () => {
             <div className="bg-white rounded-[22px] p-5 border border-slate-200/80 shadow-2xs space-y-4">
               <div className="flex items-center justify-between">
                 <h4 className="font-extrabold text-slate-900 text-sm">Groups & Teams</h4>
-                <button onClick={() => navigate(effectiveDeskId ? `/desks/${effectiveDeskId}/groups` : '/groups')} className="text-xs font-bold text-blue-600 hover:underline cursor-pointer flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => navigate(effectiveDeskId ? `/desks/${effectiveDeskId}/groups` : '/groups')}
+                  className="text-xs font-bold text-blue-600 hover:underline cursor-pointer flex items-center gap-0.5"
+                >
                   <span>View all</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
               <div className="space-y-2">
-                {groups.slice(0, 4).map(g => (
-                  <div key={g.id} onClick={() => navigate(effectiveDeskId ? `/desks/${effectiveDeskId}/groups/${g.id}` : `/groups/${g.id}`)} className="flex items-center justify-between p-2.5 rounded-2xl hover:bg-slate-50 transition-all cursor-pointer group">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-                        <Layers className="w-4 h-4" />
-                      </div>
-                      <span className="font-extrabold text-slate-800 text-xs">{g.name}</span>
-                    </div>
-                    <span className="text-xs text-slate-500">{g.membersCount || g.members.length} Members</span>
+                {deskScopedGroups.length === 0 ? (
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 text-center space-y-2">
+                    <p className="text-xs font-semibold text-slate-500">
+                      No groups created inside this Desk yet.
+                    </p>
+                    {hasDeskAccess && effectiveDeskId && (
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/desks/${effectiveDeskId}/groups?create=1`)}
+                        className="text-xs font-extrabold text-blue-600 hover:underline cursor-pointer"
+                      >
+                        Create the first group →
+                      </button>
+                    )}
                   </div>
-                ))}
+                ) : (
+                  deskScopedGroups.slice(0, 4).map(g => {
+                    const count = g.membersCount || g.members?.length || 0;
+                    const pending = !isGroupApproved(g) && g.groupStatus !== 'rejected';
+                    const archived = isGroupArchivedOrSuspended(g);
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() =>
+                          navigate(
+                            effectiveDeskId
+                              ? `/desks/${effectiveDeskId}/groups/${g.id}`
+                              : `/groups/${g.id}`
+                          )
+                        }
+                        className="w-full flex items-center justify-between p-2.5 rounded-2xl hover:bg-slate-50 transition-all cursor-pointer group text-left gap-2"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <GroupAvatarBadge
+                            name={g.name}
+                            avatar={g.avatar}
+                            category={g.category}
+                            sizeClass="w-8 h-8"
+                            iconClass="w-4 h-4"
+                            roundedClass="rounded-xl"
+                          />
+                          <div className="min-w-0">
+                            <span className="font-extrabold text-slate-800 text-xs block truncate">
+                              {g.name}
+                            </span>
+                            {(pending || archived) && (
+                              <span
+                                className={`text-[10px] font-bold uppercase ${
+                                  pending ? 'text-amber-600' : 'text-slate-400'
+                                }`}
+                              >
+                                {pending ? 'Pending approval' : g.isSuspended ? 'Suspended' : 'Archived'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <span className="text-xs text-slate-500 shrink-0 tabular-nums">
+                          {count} {count === 1 ? 'Member' : 'Members'}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
               </div>
             </div>
           </div>
@@ -1492,6 +1655,7 @@ export const WorkspacePage: React.FC = () => {
             <div className="flex items-center justify-between">
               <h3 className="font-black text-slate-900 text-sm">Groups & Teams</h3>
               <button
+                type="button"
                 onClick={() => navigate(effectiveDeskId ? `/desks/${effectiveDeskId}/groups` : '/groups')}
                 className="text-xs font-extrabold text-blue-600 hover:underline cursor-pointer"
               >
@@ -1500,24 +1664,58 @@ export const WorkspacePage: React.FC = () => {
             </div>
 
             <div className="space-y-2.5">
-              {groups.map(g => (
-                <div
-                  key={g.id}
-                  onClick={() => navigate(effectiveDeskId ? `/desks/${effectiveDeskId}/groups/${g.id}` : `/groups/${g.id}`)}
-                  className="p-3.5 rounded-2xl bg-slate-50 hover:bg-blue-50/50 border border-slate-100 transition-all cursor-pointer flex items-center justify-between"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shadow-xs">
-                      <Layers className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="font-extrabold text-slate-900 text-xs">{g.name}</h4>
-                      <p className="text-[10px] text-slate-500">{g.membersCount || g.members.length} Members • {g.room}</p>
-                    </div>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
+              {deskScopedGroups.length === 0 ? (
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 text-center space-y-2">
+                  <p className="text-xs font-semibold text-slate-500">
+                    No groups in this Desk yet.
+                  </p>
+                  {hasDeskAccess && effectiveDeskId && (
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/desks/${effectiveDeskId}/groups?create=1`)}
+                      className="text-xs font-extrabold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      Create Group →
+                    </button>
+                  )}
                 </div>
-              ))}
+              ) : (
+                deskScopedGroups.slice(0, 6).map(g => {
+                  const count = g.membersCount || g.members?.length || 0;
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() =>
+                        navigate(
+                          effectiveDeskId
+                            ? `/desks/${effectiveDeskId}/groups/${g.id}`
+                            : `/groups/${g.id}`
+                        )
+                      }
+                      className="w-full p-3.5 rounded-2xl bg-slate-50 hover:bg-blue-50/50 border border-slate-100 transition-all cursor-pointer flex items-center justify-between text-left gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <GroupAvatarBadge
+                          name={g.name}
+                          avatar={g.avatar}
+                          category={g.category}
+                          sizeClass="w-10 h-10"
+                          iconClass="w-5 h-5"
+                          roundedClass="rounded-xl"
+                        />
+                        <div className="min-w-0">
+                          <h4 className="font-extrabold text-slate-900 text-xs truncate">{g.name}</h4>
+                          <p className="text-[10px] text-slate-500 truncate">
+                            {count} {count === 1 ? 'Member' : 'Members'} • {g.room || g.category}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

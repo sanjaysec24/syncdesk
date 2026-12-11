@@ -8,6 +8,7 @@ import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { WorkspaceIntro } from '../components/common/WorkspaceIntro';
+import { CampusAnnouncementsStrip } from '../components/common/CampusAnnouncementsStrip';
 import {
   AlertTriangle,
   ArrowRight,
@@ -332,6 +333,8 @@ export const StudentDashboardPage: React.FC = () => {
           userName={currentUser.name || auth.currentUser?.displayName || ''}
           subtitle="Your academic workspace to manage desks, timetables, and campus collaboration."
         />
+
+        <CampusAnnouncementsStrip role="student" />
 
         {/* SECTION 1 — MY DESKS */}
         <section aria-labelledby="my-desks-heading" className="space-y-4">

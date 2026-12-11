@@ -2,9 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { auth, db } from '../lib/firebase';
-import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { deskService, membershipService } from '../services';
 import { GroupTeam, Role, User } from '../types';
+import { formatFirestoreErrorMessage } from '../utils/firestoreError';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { BackButton } from '../components/common/BackButton';
@@ -24,7 +25,7 @@ import {
 
 export const MembersPage: React.FC = () => {
   const { deskId } = useParams<{ deskId: string }>();
-  const { groups, currentUser } = useApp();
+  const { currentUser } = useApp();
   const navigate = useNavigate();
 
   const activeUid = auth.currentUser?.uid || currentUser.id;
@@ -103,8 +104,8 @@ export const MembersPage: React.FC = () => {
       const joined = fallbackDesks.find(d => activeMembershipDeskIds.includes(d.id));
       return joined || fallbackDesks[0];
     }
-    return groups[0] || null;
-  }, [deskId, officialDesk, fallbackDesks, activeMembershipDeskIds, groups]);
+    return null;
+  }, [deskId, officialDesk, fallbackDesks, activeMembershipDeskIds]);
 
   const effectiveDeskId = deskId || currentDesk?.id || '';
 
@@ -161,13 +162,15 @@ export const MembersPage: React.FC = () => {
     setProfilesError('');
 
     const profileMap = new Map<string, User>();
-    let loadedCount = 0;
+    const settledUids = new Set<string>();
 
-    const checkDone = () => {
-      loadedCount++;
-      if (loadedCount >= mergedUids.length) {
+    const checkDone = (uid: string) => {
+      settledUids.add(uid);
+      if (settledUids.size >= mergedUids.length) {
         setMemberProfiles(Array.from(profileMap.values()));
         setProfilesLoading(false);
+      } else {
+        setMemberProfiles(Array.from(profileMap.values()));
       }
     };
 
@@ -175,29 +178,20 @@ export const MembersPage: React.FC = () => {
 
     mergedUids.forEach(uid => {
       const unsub = onSnapshot(
-        query(collection(db, 'users'), where('id', '==', uid)),
-        snap => {
-          if (!snap.empty) {
-            const docData = snap.docs[0].data() as User;
-            profileMap.set(uid, { ...docData, id: snap.docs[0].id });
+        doc(db, 'users', uid),
+        docSnap => {
+          if (docSnap.exists()) {
+            profileMap.set(uid, { ...(docSnap.data() as User), id: docSnap.id });
           } else {
-            // Try direct doc fetch or fallback
-            onSnapshot(
-              doc(db, 'users', uid),
-              docSnap => {
-                if (docSnap.exists()) {
-                  profileMap.set(uid, { ...(docSnap.data() as User), id: docSnap.id });
-                }
-                checkDone();
-              },
-              () => checkDone()
-            );
-            return;
+            profileMap.delete(uid);
           }
-          checkDone();
+          checkDone(uid);
         },
-        () => {
-          checkDone();
+        err => {
+          setProfilesError(
+            formatFirestoreErrorMessage(err, 'Unable to load some member profiles.')
+          );
+          checkDone(uid);
         }
       );
       unsubscribers.push(unsub);

@@ -10,7 +10,7 @@ import { BackButton } from '../components/common/BackButton';
 import { Mail, CheckCircle2, RefreshCw, ArrowRight, ShieldAlert } from 'lucide-react';
 
 export const EmailVerificationPage: React.FC = () => {
-  const { currentUser, updateUserProfile, refreshCurrentUser, logout } = useApp();
+  const { currentUser, setCurrentUser, logout } = useApp();
   const navigate = useNavigate();
   const [checking, setChecking] = useState(false);
   const [resending, setResending] = useState(false);
@@ -30,12 +30,10 @@ export const EmailVerificationPage: React.FC = () => {
         }
         if (fbUser.emailVerified) {
           await fbUser.getIdToken(true);
-          const resolved = await onboardingService.syncAndResolveUserOnboarding(fbUser.uid, {
-            ...currentUser,
-            emailVerified: true
-          });
-          await refreshCurrentUser().catch(() => null);
-          if (active && resolved.step !== 'email_verification') {
+          const resolved = await onboardingService.syncAndResolveUserOnboarding(fbUser.uid);
+          if (!active) return;
+          setCurrentUser(resolved.user);
+          if (resolved.step !== 'email_verification') {
             navigate(resolved.route, { replace: true });
           }
         }
@@ -47,7 +45,7 @@ export const EmailVerificationPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [currentUser.id, currentUser.role]);
+  }, [currentUser.id, currentUser.role, navigate, setCurrentUser]);
 
   const handleCheckVerification = async () => {
     setError('');
@@ -67,35 +65,12 @@ export const EmailVerificationPage: React.FC = () => {
       }
       await fbUser.getIdToken(true);
 
-      const isFaculty = currentUser.role === 'faculty';
-      const nextCanonicalStep = currentUser.profileCompleted
-        ? currentUser.timetableCompleted
-          ? isFaculty && !currentUser.onboardingCompleted
-            ? 'desk_discovery'
-            : 'completed'
-          : 'timetable_setup'
-        : 'profile_completion';
-
-      await updateUserProfile(
-        {
-          emailVerified: true,
-          onboardingStep: nextCanonicalStep,
-          ...(isFaculty
-            ? {
-                currentOnboardingStep: currentUser.profileCompleted
-                  ? currentUser.currentOnboardingStep
-                  : 'PROFILE_COMPLETE'
-              }
-            : {})
-        },
-        { throwOnError: true, preserveProfileCompleted: true }
+      const resolved = await onboardingService.syncAndResolveUserOnboarding(
+        fbUser.uid,
+        currentUser.id === fbUser.uid ? { ...currentUser, emailVerified: true } : undefined,
+        { throwOnReconcileError: true }
       );
-
-      const resolved = await onboardingService.syncAndResolveUserOnboarding(fbUser.uid, {
-        ...currentUser,
-        emailVerified: true
-      });
-      await refreshCurrentUser().catch(() => null);
+      setCurrentUser(resolved.user);
       setMessage('Email verified and saved! Continuing your onboarding...');
       navigate(resolved.route, { replace: true });
     } catch (err: any) {

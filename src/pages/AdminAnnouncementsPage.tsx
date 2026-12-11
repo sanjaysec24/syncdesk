@@ -122,7 +122,13 @@ export const AdminAnnouncementsPage: React.FC = () => {
           },
           actorName
         );
-        setActionBanner({ type: 'success', text: `Published announcement "${titleInput}".` });
+        setActionBanner({
+          type: 'success',
+          text:
+            statusInput === 'published'
+              ? `Published announcement "${titleInput.trim()}".`
+              : `Saved announcement "${titleInput.trim()}" as ${statusInput}.`
+        });
       } else if (editingItem) {
         await announcementService.updateAnnouncement(
           editingItem.id,
@@ -136,11 +142,39 @@ export const AdminAnnouncementsPage: React.FC = () => {
           },
           actorName
         );
-        setActionBanner({ type: 'success', text: `Updated announcement "${titleInput}".` });
+        setActionBanner({ type: 'success', text: `Updated announcement "${titleInput.trim()}".` });
       }
       setFormOpen(false);
     } catch (err: any) {
       setActionBanner({ type: 'error', text: err?.message || 'Failed to save announcement.' });
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const handleQuickStatusChange = async (
+    item: AnnouncementItem,
+    nextStatus: AnnouncementItem['status']
+  ) => {
+    if (processing) return;
+    setProcessing(true);
+    setActionBanner(null);
+    try {
+      const actorName = currentUser.name || 'Administrator';
+      await announcementService.updateAnnouncement(
+        item.id,
+        { title: item.title, status: nextStatus },
+        actorName
+      );
+      const verb =
+        nextStatus === 'published'
+          ? 'Published'
+          : nextStatus === 'draft'
+          ? 'Moved to draft'
+          : 'Archived';
+      setActionBanner({ type: 'success', text: `${verb}: "${item.title}".` });
+    } catch (err: any) {
+      setActionBanner({ type: 'error', text: err?.message || 'Failed to update announcement status.' });
     } finally {
       setProcessing(false);
     }
@@ -320,18 +354,49 @@ export const AdminAnnouncementsPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {item.status !== 'published' ? (
+                    <button
+                      type="button"
+                      disabled={processing}
+                      onClick={() => handleQuickStatusChange(item, 'published')}
+                      className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Publish
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={processing}
+                      onClick={() => handleQuickStatusChange(item, 'draft')}
+                      className="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Clock className="w-3.5 h-3.5" /> Unpublish
+                    </button>
+                  )}
+                  {item.status !== 'archived' && (
+                    <button
+                      type="button"
+                      disabled={processing}
+                      onClick={() => handleQuickStatusChange(item, 'archived')}
+                      className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Archive className="w-3.5 h-3.5" /> Archive
+                    </button>
+                  )}
                   <button
                     type="button"
+                    disabled={processing}
                     onClick={() => openEditModal(item)}
-                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#14264B] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#14264B] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <Edit3 className="w-3.5 h-3.5" /> Edit
                   </button>
                   <button
                     type="button"
+                    disabled={processing}
                     onClick={() => setDeleteModal({ open: true, item })}
-                    className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <Trash2 className="w-3.5 h-3.5" /> Delete
                   </button>

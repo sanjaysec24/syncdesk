@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import { onboardingService } from '../services';
+import { auth } from '../lib/firebase';
+import { getRouteForOnboardingStep, resolveOnboardingStep } from '../utils/onboardingProgress';
 import { AuthBrandingHeader } from '../components/branding/AuthBrandingHeader';
 import { PureBlissBackground } from '../components/welcome/PureBlissBackground';
 import { BackButton } from '../components/common/BackButton';
@@ -33,11 +34,8 @@ export const LoginPage: React.FC = () => {
       if (loginRole === 'admin') {
         navigate('/admin/dashboard', { replace: true });
       } else if (signedInUser) {
-        const resolved = await onboardingService.syncAndResolveUserOnboarding(
-          signedInUser.id,
-          signedInUser
-        );
-        navigate(resolved.route, { replace: true });
+        const step = resolveOnboardingStep(signedInUser, Boolean(auth.currentUser?.emailVerified));
+        navigate(getRouteForOnboardingStep(signedInUser.role, step), { replace: true });
       } else {
         setError('Unable to sign in. Please try again.');
       }

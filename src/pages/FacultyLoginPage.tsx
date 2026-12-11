@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import { authService, onboardingService } from '../services';
+import { auth } from '../lib/firebase';
+import { authService } from '../services';
+import { getRouteForOnboardingStep, resolveOnboardingStep } from '../utils/onboardingProgress';
 import { AuthBrandingHeader } from '../components/branding/AuthBrandingHeader';
 import { PureBlissBackground } from '../components/welcome/PureBlissBackground';
 import { BackButton } from '../components/common/BackButton';
@@ -35,11 +37,8 @@ export const FacultyLoginPage: React.FC = () => {
         return;
       }
 
-      const resolved = await onboardingService.syncAndResolveUserOnboarding(
-        signedInUser.id,
-        signedInUser
-      );
-      navigate(resolved.route, { replace: true });
+      const step = resolveOnboardingStep(signedInUser, Boolean(auth.currentUser?.emailVerified));
+      navigate(getRouteForOnboardingStep(signedInUser.role, step), { replace: true });
     } catch (err: any) {
       setError(err.message || 'Invalid Faculty ID or Password.');
     } finally {

@@ -9,7 +9,8 @@ import {
   addProfileTag,
   removeProfileTag,
   resolveWhatsappValue,
-  buildProfileCompletionPayload
+  buildProfileCompletionPayload,
+  buildProfileDraftPayload
 } from './profileOnboarding.ts';
 
 describe('profileOnboarding helpers', () => {
@@ -69,10 +70,12 @@ describe('profileOnboarding helpers', () => {
       bio: 'CS undergrad focused on IoT.',
       skills: ['React', 'C++'],
       interests: ['Robotics'],
-      areasOfExpertise: ['Should not leak to student']
+      areasOfExpertise: ['Should not leak to student'],
+      emailVerified: true
     });
 
     assert.equal(payload.profileCompleted, true);
+    assert.equal(payload.emailVerified, true);
     assert.equal(payload.phone, '9876543210');
     assert.equal(payload.whatsappNumber, '9876543210');
     assert.equal(payload.githubUrl, 'https://github.com/sanjay01');
@@ -112,5 +115,61 @@ describe('profileOnboarding helpers', () => {
     assert.equal('employeeId' in payload, false);
     assert.deepEqual(payload.areasOfExpertise, ['Deep Learning', 'NLP']);
     assert.deepEqual(payload.interests, ['Explainable AI', 'Edge Computing']);
+  });
+
+  it('persists partial draft fields cleanly without marking profileCompleted true or sending empty/invalid fields', () => {
+    const emptyDraft = buildProfileDraftPayload({
+      role: 'student',
+      phone: '12', // invalid short phone should be ignored
+      whatsappNumber: '',
+      sameAsPhone: false,
+      linkedinUrl: 'not-a-url',
+      githubUsername: '',
+      bio: '   ',
+      skills: [],
+      interests: [],
+      areasOfExpertise: []
+    });
+    assert.deepEqual(emptyDraft, {});
+
+    const partialStudentDraft = buildProfileDraftPayload({
+      role: 'student',
+      phone: '+91 98765 43210',
+      whatsappNumber: '',
+      sameAsPhone: false,
+      linkedinUrl: '',
+      githubUsername: '',
+      bio: 'Partial student bio saved before exit.',
+      skills: ['Embedded C'],
+      interests: [],
+      areasOfExpertise: [],
+      existingUser: { profileCompleted: false }
+    });
+
+    assert.equal(partialStudentDraft.profileCompleted, false);
+    assert.equal(partialStudentDraft.onboardingStep, 'profile_completion');
+    assert.equal(partialStudentDraft.phone, '+91 98765 43210');
+    assert.equal(partialStudentDraft.bio, 'Partial student bio saved before exit.');
+    assert.deepEqual(partialStudentDraft.skills, ['Embedded C']);
+    assert.equal('whatsappNumber' in partialStudentDraft, false);
+    assert.equal('linkedinUrl' in partialStudentDraft, false);
+    assert.equal('githubUrl' in partialStudentDraft, false);
+
+    const partialFacultyDraft = buildProfileDraftPayload({
+      role: 'faculty',
+      phone: '',
+      whatsappNumber: '',
+      sameAsPhone: false,
+      linkedinUrl: 'https://www.linkedin.com/in/prof-anand',
+      githubUsername: '',
+      bio: '',
+      skills: [],
+      interests: ['Edge AI'],
+      areasOfExpertise: ['VLSI'],
+      existingUser: { profileCompleted: false }
+    });
+    assert.equal(partialFacultyDraft.profileCompleted, false);
+    assert.equal(partialFacultyDraft.currentOnboardingStep, 'PROFILE_COMPLETE');
+    assert.deepEqual(partialFacultyDraft.areasOfExpertise, ['VLSI']);
   });
 });

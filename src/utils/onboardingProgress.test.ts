@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { User } from '../types/index.ts';
 import {
   getRouteForOnboardingStep,
+  hasCompletedRequiredProfile,
   reconcileUserOnboardingState,
   resolveOnboardingStep
 } from './onboardingProgress.ts';
+import { isSafePreviousPathForSession } from '../config/navigation.ts';
 
 const baseStudent: User = {
   id: 'stu-1',
@@ -58,9 +60,43 @@ describe('onboardingProgress resolution & persistence rules', () => {
     assert.equal(stuRes.route, '/profile/complete');
     assert.equal(stuRes.reconcilePatch.emailVerified, true);
     assert.equal(stuRes.reconcilePatch.onboardingStep, 'profile_completion');
+
+    const facRes = reconcileUserOnboardingState(baseFaculty, true, { facultyTimetableRecord: null });
+    assert.equal(facRes.step, 'profile_completion');
+    assert.equal(facRes.route, '/profile/complete');
+    assert.equal(facRes.facultyStep, 'PROFILE_COMPLETE');
+    assert.equal(facRes.reconcilePatch.emailVerified, true);
   });
 
-  it('routes profile-completed user without timetable to timetable setup', () => {
+  it('resumes profile completion when partial additional draft data is saved with profileCompleted false', () => {
+    const partialStudent: User = {
+      ...baseStudent,
+      emailVerified: true,
+      profileCompleted: false,
+      phone: '+91 98765 43210',
+      bio: 'Draft bio saved before sign out'
+    };
+    const stuRes = reconcileUserOnboardingState(partialStudent, true, { studentTimetableRecord: null });
+    assert.equal(stuRes.step, 'profile_completion');
+    assert.equal(stuRes.route, '/profile/complete');
+    assert.equal(stuRes.user.phone, '+91 98765 43210');
+    assert.equal(stuRes.user.bio, 'Draft bio saved before sign out');
+    assert.equal(stuRes.user.regNumber, '212301045');
+
+    const partialFaculty: User = {
+      ...baseFaculty,
+      emailVerified: true,
+      profileCompleted: false,
+      areasOfExpertise: ['Robotics']
+    };
+    const facRes = reconcileUserOnboardingState(partialFaculty, true, { facultyTimetableRecord: null });
+    assert.equal(facRes.step, 'profile_completion');
+    assert.equal(facRes.route, '/profile/complete');
+    assert.deepEqual(facRes.user.areasOfExpertise, ['Robotics']);
+    assert.equal(facRes.user.employeeId, 'FAC101');
+  });
+
+  it('routes profile-completed user without timetable directly to timetable setup (skips Complete Your Profile)', () => {
     const stuProfileDone: User = { ...baseStudent, emailVerified: true, profileCompleted: true };
     const stuRes = reconcileUserOnboardingState(stuProfileDone, true, { studentTimetableRecord: null });
     assert.equal(stuRes.step, 'timetable_setup');
@@ -173,6 +209,28 @@ describe('onboardingProgress resolution & persistence rules', () => {
     assert.equal(facCompleted.user.onboardingCompleted, true);
   });
 
+  it('prevents users with finalized timetables or completed onboarding from reverting to profile_completion', () => {
+    const staleFlagStudent: User = {
+      ...baseStudent,
+      emailVerified: true,
+      profileCompleted: false,
+      onboardingCompleted: true
+    };
+    assert.equal(hasCompletedRequiredProfile(staleFlagStudent, true), true);
+    const res = reconcileUserOnboardingState(staleFlagStudent, true, {
+      studentTimetableRecord: {
+        uid: 'stu-1',
+        status: 'FINALIZED',
+        schedule: {
+          Monday: [{ periodNumber: 1, timeRange: '08:00 AM – 09:30 AM', title: 'OS', type: 'lecture' }]
+        }
+      }
+    });
+    assert.equal(res.step, 'completed');
+    assert.equal(res.route, '/student/dashboard');
+    assert.equal(res.reconcilePatch.profileCompleted, true);
+  });
+
   it('inspects legacy users with missing onboarding fields instead of resetting or blocking them', () => {
     const legacyStudent = {
       id: 'legacy-stu',
@@ -207,5 +265,39 @@ describe('onboardingProgress resolution & persistence rules', () => {
     );
     assert.equal(legacyIncomplete.step, 'timetable_setup');
     assert.equal(legacyIncomplete.route, '/student/timetable');
+
+    const legacyFaculty = {
+      id: 'legacy-fac',
+      name: 'Dr. Meena',
+      email: 'meena@sec.edu',
+      role: 'faculty' as const,
+      department: 'Computer Science & Engineering',
+      employeeId: 'FAC222',
+      avatar: '',
+      status: 'free' as const
+    } as User;
+    const facRes = reconcileUserOnboardingState(legacyFaculty, true, { facultyTimetableRecord: null });
+    assert.equal(facRes.step, 'timetable_setup');
+    assert.equal(facRes.route, '/faculty/timetable');
+    assert.equal(facRes.reconcilePatch.profileCompleted, true);
+  });
+
+  it('blocks Back navigation into /profile/complete, /verify-email, and cross-role routes', () => {
+    assert.equal(
+      isSafePreviousPathForSession('/profile/complete', '/student/timetable', true, 'student', null, false, true),
+      false
+    );
+    assert.equal(
+      isSafePreviousPathForSession('/verify-email', '/profile/complete', true, 'faculty', null, false, false),
+      false
+    );
+    assert.equal(
+      isSafePreviousPathForSession('/faculty/desks', '/faculty', true, 'faculty', null, true, true),
+      false
+    );
+    assert.equal(
+      isSafePreviousPathForSession('/faculty', '/student/dashboard', true, 'student', null, false, true),
+      false
+    );
   });
 });

@@ -17,9 +17,15 @@ export const ChatPage: React.FC = () => {
 
   const filteredMessages = chatMessages.filter(m => m.channelId === activeChannel || (!m.channelId && activeChannel === 'general'));
 
+  const isMessagingRestricted = Boolean(
+    currentUser.restrictions?.messagingRestricted ||
+      currentUser.accountStatus === 'deactivated' ||
+      currentUser.isDisabled
+  );
+
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputText.trim()) return;
+    if (!inputText.trim() || isMessagingRestricted) return;
     sendChatMessage(inputText, activeChannel);
     setInputText('');
   };
@@ -129,18 +135,36 @@ export const ChatPage: React.FC = () => {
               })}
             </div>
 
+            {isMessagingRestricted && (
+              <div className="mx-4 sm:mx-6 mt-2 p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>
+                  Messaging is currently restricted for your account.
+                  {currentUser.restrictions?.restrictionReason
+                    ? ` Reason: ${currentUser.restrictions.restrictionReason}`
+                    : ' Contact an administrator for assistance.'}
+                </span>
+              </div>
+            )}
+
             {/* Input Bar */}
             <form onSubmit={handleSend} className="p-4 sm:p-6 border-t border-slate-100 flex items-center gap-3 bg-white">
               <input
                 type="text"
-                placeholder={`Message #${activeChannel}...`}
+                disabled={isMessagingRestricted}
+                placeholder={
+                  isMessagingRestricted
+                    ? 'Messaging disabled by administrator'
+                    : `Message #${activeChannel}...`
+                }
                 value={inputText}
                 onChange={e => setInputText(e.target.value)}
-                className="flex-1 bg-slate-50 border border-slate-200 rounded-2xl py-3.5 px-4 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                className="flex-1 bg-slate-50 border border-slate-200 rounded-2xl py-3.5 px-4 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:opacity-60 disabled:cursor-not-allowed"
               />
               <button
                 type="submit"
-                className="p-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-lg shadow-indigo-500/25 transition-all"
+                disabled={isMessagingRestricted || !inputText.trim()}
+                className="p-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-lg shadow-indigo-500/25 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Send className="w-5 h-5" />
               </button>

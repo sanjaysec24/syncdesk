@@ -1,0 +1,185 @@
+{
+  "entities": {
+    "AdminRegistryEntry": {
+      "title": "AdminRegistryEntry",
+      "description": "Server-validated administrator role registry keyed by Firebase Auth UID",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "tier": { "type": "string", "enum": ["admin", "super_admin"] },
+        "role": { "type": "string", "enum": ["admin", "super_admin"] },
+        "superAdmin": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "isDeleted": { "type": "boolean" }
+      },
+      "required": ["active"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Student, faculty, or administrator profile document",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["student", "faculty", "admin"] },
+        "department": { "type": "string" },
+        "regNumber": { "type": "string" },
+        "employeeId": { "type": "string" },
+        "year": { "type": "string" },
+        "designation": { "type": "string" },
+        "accountStatus": { "type": "string", "enum": ["active", "deactivated"] },
+        "isDisabled": { "type": "boolean" },
+        "isDeleted": { "type": "boolean" },
+        "restrictions": { "type": "object" },
+        "joinedDeskIds": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["name", "email", "role"]
+    },
+    "Desk": {
+      "title": "Desk",
+      "description": "Official campus Desk (parent community container for groups)",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "joiningPolicy": { "type": "string", "enum": ["open", "approval", "restricted"] },
+        "status": { "type": "string", "enum": ["active", "inactive", "archived"] },
+        "isActive": { "type": "boolean" },
+        "isDeleted": { "type": "boolean" },
+        "leaderId": { "type": "string" },
+        "members": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["name", "description", "category"]
+    },
+    "DeskMembership": {
+      "title": "DeskMembership",
+      "description": "Deterministic {deskId}_{uid} official Desk membership record",
+      "type": "object",
+      "properties": {
+        "deskId": { "type": "string" },
+        "uid": { "type": "string" },
+        "role": { "type": "string", "enum": ["student", "faculty", "admin"] },
+        "status": { "type": "string", "enum": ["active", "pending", "rejected"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deskId", "uid", "role", "status"]
+    },
+    "GroupTeam": {
+      "title": "GroupTeam",
+      "description": "Sub-group or project squad strictly scoped inside an official parent Desk",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "deskId": { "type": "string" },
+        "parentDeskId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "purpose": { "type": "string" },
+        "category": { "type": "string" },
+        "room": { "type": "string" },
+        "meetingTime": { "type": "string" },
+        "avatar": { "type": "string" },
+        "leaderId": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "members": { "type": "array", "items": { "type": "string" } },
+        "membersCount": { "type": "integer" },
+        "joiningPolicy": { "type": "string", "enum": ["open", "approval", "restricted"] },
+        "visibility": { "type": "string", "enum": ["desk", "private"] },
+        "allowMemberInvites": { "type": "boolean" },
+        "groupStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "status": { "type": "string", "enum": ["active", "archived", "suspended", "inactive"] },
+        "isActive": { "type": "boolean" },
+        "isSuspended": { "type": "boolean" },
+        "isDeleted": { "type": "boolean" }
+      },
+      "required": ["deskId", "name", "leaderId", "createdBy", "members", "groupStatus"]
+    },
+    "GroupProject": {
+      "title": "GroupProject",
+      "description": "Shared project milestone or repository inside a group",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string" },
+        "deskId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "in-review", "completed", "archived"] },
+        "imageUrl": { "type": "string" },
+        "resourceUrl": { "type": "string" },
+        "resourceLabel": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "deskId", "title", "description", "category", "status", "createdBy"]
+    },
+    "GroupAnnouncement": {
+      "title": "GroupAnnouncement",
+      "description": "Leader-posted team announcement or pinned milestone notice",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string" },
+        "deskId": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "priority": { "type": "string", "enum": ["normal", "important", "urgent"] },
+        "pinned": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "deskId", "title", "content", "priority", "pinned", "createdBy"]
+    },
+    "GroupActivityItem": {
+      "title": "GroupActivityItem",
+      "description": "Immutable append-only activity feed entry inside a group",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string" },
+        "deskId": { "type": "string" },
+        "action": { "type": "string" },
+        "detail": { "type": "string" },
+        "category": { "type": "string", "enum": ["member", "leadership", "project", "announcement", "settings", "governance"] },
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "targetUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "action", "category", "actorUid"]
+    },
+    "GroupMessage": {
+      "title": "GroupMessage",
+      "description": "Real-time team discussion message scoped to group members",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderAvatar": { "type": "string" },
+        "senderRole": { "type": "string", "enum": ["student", "faculty", "admin"] },
+        "content": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "groupId": { "type": "string" },
+        "deskId": { "type": "string" },
+        "channelId": { "type": "string" },
+        "channelType": { "type": "string", "enum": ["group"] },
+        "timestamp": { "type": "string" }
+      },
+      "required": ["senderId", "groupId", "channelId"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": { "schema": "AdminRegistryEntry", "description": "Admin role registry" },
+    "/users/{userId}": { "schema": "User", "description": "User profiles" },
+    "/desks/{deskId}": { "schema": "Desk", "description": "Official campus Desks" },
+    "/deskMembers/{membershipId}": { "schema": "DeskMembership", "description": "Desk memberships" },
+    "/groups/{groupId}": { "schema": "GroupTeam", "description": "Desk-scoped sub-groups & teams" },
+    "/groups/{groupId}/projects/{projectId}": { "schema": "GroupProject", "description": "Shared group projects" },
+    "/groups/{groupId}/announcements/{announcementId}": { "schema": "GroupAnnouncement", "description": "Group announcements" },
+    "/groups/{groupId}/activity/{activityId}": { "schema": "GroupActivityItem", "description": "Group audit trail" },
+    "/groups/{groupId}/messages/{messageId}": { "schema": "GroupMessage", "description": "Group discussion messages" }
+  }
+}

@@ -2,6 +2,12 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { FacultyOnboardingStep, FacultyTimetableRecord, User } from '../types';
 import { facultyTimetableService } from './facultyTimetableService';
+import {
+  getRouteForOnboardingStep,
+  mapCanonicalToFacultyStep,
+  reconcileUserOnboardingState,
+  resolveOnboardingStep
+} from '../utils/onboardingProgress';
 
 export interface FacultyOnboardingResolution {
   user: User;
@@ -40,40 +46,10 @@ export const resolveFacultyOnboardingStep = (
   firebaseEmailVerified: boolean,
   timetableRecord?: FacultyTimetableRecord | null
 ): FacultyOnboardingStep => {
-  // State A: Email not verified (Firebase Auth is authoritative when active)
-  const isVerified = firebaseEmailVerified || user.emailVerified === true;
-  if (!firebaseEmailVerified || !isVerified) {
-    return 'VERIFY_EMAIL';
-  }
-
-  // State B: Email verified, Faculty profile incomplete
-  const hasRequiredProfile =
-    user.profileCompleted === true &&
-    Boolean(user.name?.trim()) &&
-    Boolean(user.department?.trim());
-  if (!hasRequiredProfile) {
-    return 'PROFILE_COMPLETE';
-  }
-
-  // State C: Profile complete, Faculty timetable not finalized
-  const isTimetableFinalized = timetableRecord
-    ? timetableRecord.status === 'FINALIZED'
-    : user.timetableCompleted === true && user.timetableStatus === 'FINALIZED';
-  if (!isTimetableFinalized) {
-    return 'TIMETABLE';
-  }
-
-  // State D: Timetable finalized, Desk discovery not yet completed or skipped
-  const isDeskStageDone =
-    user.onboardingCompleted === true ||
-    user.deskDiscoveryCompleted === true ||
-    user.deskDiscoverySkipped === true;
-  if (!isDeskStageDone) {
-    return 'AVAILABLE_DESKS';
-  }
-
-  // State E & F: Onboarding completed (joined desk or skipped)
-  return 'DASHBOARD';
+  const canonical = resolveOnboardingStep(user, firebaseEmailVerified, {
+    facultyTimetableRecord: timetableRecord
+  });
+  return mapCanonicalToFacultyStep(canonical);
 };
 
 export const facultyOnboardingService = {
@@ -106,7 +82,13 @@ export const facultyOnboardingService = {
     seedUser?: User
   ): Promise<FacultyOnboardingResolution> {
     const activeUser = auth.currentUser;
-    const firebaseEmailVerified = activeUser?.uid === uid ? Boolean(activeUser.emailVerified) : Boolean(seedUser?.emailVerified);
+    const isSameAuthUser = activeUser?.uid === uid;
+    if (isSameAuthUser && activeUser && !activeUser.emailVerified) {
+      await activeUser.reload().catch(() => {});
+    }
+    const firebaseEmailVerified = isSameAuthUser
+      ? Boolean(activeUser?.emailVerified)
+      : Boolean(seedUser?.emailVerified);
 
     const [userSnap, timetableRecord] = await Promise.all([
       getDoc(doc(db, 'users', uid)),
@@ -122,64 +104,19 @@ export const facultyOnboardingService = {
       throw new Error('Unable to load your saved Faculty onboarding profile.');
     }
 
-    // Reconcile verified email or finalized timetable flags if out of sync in /users/{uid}
-    const reconcilePatch: Partial<User> = {};
-    if (firebaseEmailVerified && user.emailVerified !== true) {
-      reconcilePatch.emailVerified = true;
-    }
-    if (timetableRecord?.status === 'FINALIZED' && (!user.timetableCompleted || user.timetableStatus !== 'FINALIZED')) {
-      reconcilePatch.timetableCompleted = true;
-      reconcilePatch.timetableSubmitted = true;
-      reconcilePatch.timetableStatus = 'FINALIZED';
-      reconcilePatch.weeklyOffDays = timetableRecord.weeklyOffDays;
-      reconcilePatch.facultyTimetableClasses = timetableRecord.facultyClasses;
-    } else if (timetableRecord && timetableRecord.status === 'DRAFT' && !user.timetableCompleted) {
-      reconcilePatch.timetableStatus = 'DRAFT';
-      reconcilePatch.weeklyOffDays = timetableRecord.weeklyOffDays;
-      reconcilePatch.facultyTimetableClasses = timetableRecord.facultyClasses;
-    }
+    const resolution = reconcileUserOnboardingState(user, firebaseEmailVerified, {
+      facultyTimetableRecord: timetableRecord
+    });
 
-    const mergedUser: User = {
-      ...user,
-      ...reconcilePatch,
-      ...(firebaseEmailVerified ? { emailVerified: true } : {})
-    };
-
-    const step = resolveFacultyOnboardingStep(mergedUser, firebaseEmailVerified, timetableRecord);
-    const route = getRouteForFacultyStep(step);
-    const canonicalStep =
-      step === 'VERIFY_EMAIL'
-        ? 'email_verification'
-        : step === 'PROFILE_COMPLETE'
-        ? 'profile_completion'
-        : step === 'TIMETABLE'
-        ? 'timetable_setup'
-        : step === 'AVAILABLE_DESKS'
-        ? 'desk_discovery'
-        : 'completed';
-
-    if (mergedUser.currentOnboardingStep !== step) {
-      reconcilePatch.currentOnboardingStep = step;
-      mergedUser.currentOnboardingStep = step;
-    }
-    if (mergedUser.onboardingStep !== canonicalStep) {
-      reconcilePatch.onboardingStep = canonicalStep;
-      mergedUser.onboardingStep = canonicalStep;
-    }
-    if (step === 'DASHBOARD' && mergedUser.onboardingCompleted !== true) {
-      reconcilePatch.onboardingCompleted = true;
-      mergedUser.onboardingCompleted = true;
-    }
-
-    if (Object.keys(reconcilePatch).length > 0 && activeUser?.uid === uid) {
+    if (Object.keys(resolution.reconcilePatch).length > 0 && isSameAuthUser && activeUser) {
       try {
-        if (reconcilePatch.emailVerified === true && activeUser.emailVerified) {
+        if (resolution.reconcilePatch.emailVerified === true && activeUser.emailVerified) {
           await activeUser.getIdToken(true);
         }
         await setDoc(
           doc(db, 'users', uid),
           stripUndefinedFields({
-            ...reconcilePatch,
+            ...resolution.reconcilePatch,
             updatedAt: new Date().toISOString()
           }),
           { merge: true }
@@ -190,10 +127,10 @@ export const facultyOnboardingService = {
     }
 
     return {
-      user: mergedUser,
+      user: resolution.user,
       timetableRecord,
-      step,
-      route
+      step: resolution.facultyStep,
+      route: getRouteForOnboardingStep('faculty', resolution.step)
     };
   }
 };

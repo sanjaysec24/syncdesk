@@ -230,7 +230,7 @@ export const FacultyAvailableDesksPage: React.FC = () => {
       </header>
 
       <main className="max-w-[1200px] w-full mx-auto my-auto py-8 space-y-4 relative z-10">
-        <BackButton fallbackPath="/faculty/timetable" />
+        {currentUser.onboardingCompleted && <BackButton fallbackPath="/faculty" />}
         <div className="bg-white rounded-[28px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-6 sm:p-10 space-y-8">
           {/* Page Header */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 border-b border-slate-100 pb-6">

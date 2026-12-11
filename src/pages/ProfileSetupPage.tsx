@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import { facultyOnboardingService, userService } from '../services';
+import { onboardingService, userService } from '../services';
 import { auth } from '../lib/firebase';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
@@ -15,6 +15,7 @@ import {
   addProfileTag,
   buildGithubProfileUrl,
   buildProfileCompletionPayload,
+  buildProfileDraftPayload,
   extractGithubUsername,
   isValidGithubUsername,
   isValidLinkedinProfileUrl,
@@ -38,7 +39,7 @@ import {
 } from 'lucide-react';
 
 export const ProfileSetupPage: React.FC = () => {
-  const { currentUser, updateUserProfile, refreshCurrentUser } = useApp();
+  const { currentUser, setCurrentUser, updateUserProfile } = useApp();
   const navigate = useNavigate();
 
   const role = currentUser.role;
@@ -73,8 +74,15 @@ export const ProfileSetupPage: React.FC = () => {
 
   const [loading, setLoading] = useState(false);
   const [hydrating, setHydrating] = useState(false);
+  const [draftState, setDraftState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [error, setError] = useState('');
   const hydratedUidRef = useRef<string>('');
+  const remoteHydratedRef = useRef<boolean>(false);
+  const isDirtyRef = useRef<boolean>(false);
+  const submittedRef = useRef<boolean>(false);
+  const lastDraftHashRef = useRef<string>('');
+  const latestDraftPayloadRef = useRef<Partial<UserType>>({});
+  const draftTimerRef = useRef<number | null>(null);
 
   const hydrateFormFromProfile = (profile: UserType) => {
     setRetrievedUser(profile);
@@ -95,15 +103,33 @@ export const ProfileSetupPage: React.FC = () => {
     setAreasOfExpertise(
       Array.isArray(profile.areasOfExpertise) ? profile.areasOfExpertise : []
     );
+
+    const initialDraft = buildProfileDraftPayload({
+      role: profile.role,
+      phone: nextPhone,
+      whatsappNumber: isSynced ? nextPhone : nextWhatsapp,
+      sameAsPhone: isSynced,
+      linkedinUrl: profile.linkedinUrl || '',
+      githubUsername: extractGithubUsername(profile.githubUrl),
+      bio: profile.bio || '',
+      skills: Array.isArray(profile.skills) ? profile.skills : [],
+      interests: Array.isArray(profile.interests) ? profile.interests : [],
+      areasOfExpertise: Array.isArray(profile.areasOfExpertise) ? profile.areasOfExpertise : [],
+      existingUser: profile
+    });
+    lastDraftHashRef.current = JSON.stringify(initialDraft);
   };
 
   // Retrieve latest registration & profile details directly from Firebase profile
   useEffect(() => {
     let active = true;
-    const uid = currentUser.id;
+    const uid = auth.currentUser?.uid || currentUser.id;
     if (!uid) return;
 
     if (hydratedUidRef.current !== uid) {
+      isDirtyRef.current = false;
+      submittedRef.current = false;
+      remoteHydratedRef.current = false;
       hydrateFormFromProfile(currentUser);
       hydratedUidRef.current = uid;
     }
@@ -112,8 +138,15 @@ export const ProfileSetupPage: React.FC = () => {
     userService
       .getUserProfile(uid)
       .then(remoteProfile => {
-        if (!active || !remoteProfile) return;
-        hydrateFormFromProfile({ ...currentUser, ...remoteProfile });
+        if (!active) return;
+        if (remoteProfile) {
+          const mergedProfile = { ...currentUser, ...remoteProfile };
+          setRetrievedUser(mergedProfile);
+          if (!isDirtyRef.current) {
+            hydrateFormFromProfile(mergedProfile);
+          }
+        }
+        remoteHydratedRef.current = true;
       })
       .finally(() => {
         if (active) setHydrating(false);
@@ -131,7 +164,108 @@ export const ProfileSetupPage: React.FC = () => {
     }
   }, [sameAsPhone, phone]);
 
+  // Debounced auto-save for partial additional profile fields without marking Step 2 complete
+  useEffect(() => {
+    if (!remoteHydratedRef.current || loading || submittedRef.current) return;
+    if (retrievedUser.profileCompleted === true) return;
+    const targetUid = auth.currentUser?.uid || currentUser.id;
+    if (!targetUid) return;
+
+    const draftPayload = buildProfileDraftPayload({
+      role,
+      phone,
+      whatsappNumber,
+      sameAsPhone,
+      linkedinUrl,
+      githubUsername,
+      bio,
+      skills,
+      interests,
+      areasOfExpertise,
+      existingUser: retrievedUser
+    });
+
+    latestDraftPayloadRef.current = draftPayload;
+    const nextHash = JSON.stringify(draftPayload);
+    if (Object.keys(draftPayload).length === 0 || nextHash === lastDraftHashRef.current) {
+      return;
+    }
+
+    if (draftTimerRef.current) {
+      window.clearTimeout(draftTimerRef.current);
+    }
+
+    draftTimerRef.current = window.setTimeout(async () => {
+      if (submittedRef.current) return;
+      setDraftState('saving');
+      try {
+        await updateUserProfile(draftPayload, {
+          throwOnError: false,
+          preserveProfileCompleted: true
+        });
+        lastDraftHashRef.current = nextHash;
+        setDraftState('saved');
+      } catch {
+        setDraftState('idle');
+      }
+    }, 650);
+
+    return () => {
+      if (draftTimerRef.current) {
+        window.clearTimeout(draftTimerRef.current);
+        draftTimerRef.current = null;
+      }
+    };
+  }, [
+    role,
+    phone,
+    whatsappNumber,
+    sameAsPhone,
+    linkedinUrl,
+    githubUsername,
+    bio,
+    skills,
+    interests,
+    areasOfExpertise,
+    loading,
+    retrievedUser.profileCompleted,
+    currentUser.id,
+    updateUserProfile
+  ]);
+
+  // Flush any pending valid draft immediately on pagehide or unmount
+  useEffect(() => {
+    const flushPendingDraft = () => {
+      if (submittedRef.current || !remoteHydratedRef.current) return;
+      if (retrievedUser.profileCompleted === true) return;
+      const targetUid = auth.currentUser?.uid || currentUser.id;
+      if (!targetUid) return;
+      const payload = latestDraftPayloadRef.current;
+      const hash = JSON.stringify(payload);
+      if (Object.keys(payload).length === 0 || hash === lastDraftHashRef.current) return;
+      lastDraftHashRef.current = hash;
+      userService
+        .updateUserProfile(targetUid, payload, {
+          throwOnError: false,
+          preserveProfileCompleted: true
+        })
+        .catch(() => {});
+    };
+
+    window.addEventListener('pagehide', flushPendingDraft);
+    return () => {
+      window.removeEventListener('pagehide', flushPendingDraft);
+      flushPendingDraft();
+    };
+  }, [currentUser.id, retrievedUser.profileCompleted]);
+
+  const markDirty = () => {
+    isDirtyRef.current = true;
+    setDraftState('idle');
+  };
+
   const handleToggleSameAsPhone = (checked: boolean) => {
+    markDirty();
     setSameAsPhone(checked);
     if (checked) {
       setWhatsappNumber(phone);
@@ -140,18 +274,21 @@ export const ProfileSetupPage: React.FC = () => {
 
   const handleAddSkill = () => {
     if (!skillInput.trim()) return;
+    markDirty();
     setSkills(prev => addProfileTag(prev, skillInput, MAX_PROFILE_TAGS));
     setSkillInput('');
   };
 
   const handleAddInterest = () => {
     if (!interestInput.trim()) return;
+    markDirty();
     setInterests(prev => addProfileTag(prev, interestInput, MAX_PROFILE_TAGS));
     setInterestInput('');
   };
 
   const handleAddExpertise = () => {
     if (!expertiseInput.trim()) return;
+    markDirty();
     setAreasOfExpertise(prev => addProfileTag(prev, expertiseInput, MAX_PROFILE_TAGS));
     setExpertiseInput('');
   };
@@ -209,8 +346,9 @@ export const ProfileSetupPage: React.FC = () => {
     setInterestInput('');
     setExpertiseInput('');
 
-    const emailVerifiedStatus =
-      auth.currentUser?.emailVerified ?? retrievedUser.emailVerified ?? currentUser.emailVerified ?? true;
+    const emailVerifiedStatus = Boolean(
+      auth.currentUser?.emailVerified ?? retrievedUser.emailVerified ?? currentUser.emailVerified
+    );
 
     const payload = buildProfileCompletionPayload({
       role,
@@ -227,6 +365,11 @@ export const ProfileSetupPage: React.FC = () => {
       existingUser: retrievedUser
     });
 
+    if (draftTimerRef.current) {
+      window.clearTimeout(draftTimerRef.current);
+      draftTimerRef.current = null;
+    }
+    submittedRef.current = true;
     setLoading(true);
     try {
       await updateUserProfile(payload, {
@@ -234,20 +377,19 @@ export const ProfileSetupPage: React.FC = () => {
         preserveProfileCompleted: false
       });
 
-      if (isFaculty) {
-        const resolved = await facultyOnboardingService.syncAndResolveFacultyState(currentUser.id, {
-          ...retrievedUser,
-          ...payload
-        });
-        await refreshCurrentUser().catch(() => null);
-        navigate(resolved.route, { replace: true });
-      } else if (role === 'admin') {
-        navigate('/admin', { replace: true });
-      } else {
-        await refreshCurrentUser().catch(() => null);
-        navigate('/student/timetable', { replace: true });
-      }
+      const targetUid = auth.currentUser?.uid || currentUser.id;
+      const mergedProfile: UserType = {
+        ...retrievedUser,
+        ...payload
+      };
+      const resolved = await onboardingService.syncAndResolveUserOnboarding(
+        targetUid,
+        mergedProfile
+      );
+      setCurrentUser(resolved.user);
+      navigate(resolved.route, { replace: true });
     } catch (err: any) {
+      submittedRef.current = false;
       setError(
         err?.message ||
           `Failed to save your ${isFaculty ? 'Faculty' : 'Student'} profile. Please try again.`
@@ -284,15 +426,11 @@ export const ProfileSetupPage: React.FC = () => {
 
       {/* Main Centered Profile Setup Card */}
       <main className="max-w-[900px] w-full mx-auto my-auto px-4 sm:px-6 py-8 space-y-4 relative z-10">
-        <BackButton
-          fallbackPath={
-            isFaculty && currentUser.onboardingCompleted
-              ? '/faculty'
-              : role === 'student' && currentUser.profileCompleted
-                ? '/student/dashboard'
-                : '/verify-email'
-          }
-        />
+        {isEditingProfile && (
+          <BackButton
+            fallbackPath={isFaculty ? '/faculty' : '/student/dashboard'}
+          />
+        )}
 
         <div className="bg-white rounded-[24px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-6 sm:p-10 space-y-7">
           {/* Header Section */}
@@ -350,9 +488,13 @@ export const ProfileSetupPage: React.FC = () => {
                   </div>
                 </div>
               </div>
-              {hydrating && (
+              {hydrating ? (
                 <span className="text-[11px] font-semibold text-slate-400">Syncing...</span>
-              )}
+              ) : draftState === 'saving' ? (
+                <span className="text-[11px] font-semibold text-slate-400">Saving draft...</span>
+              ) : draftState === 'saved' ? (
+                <span className="text-[11px] font-semibold text-emerald-600">Progress saved</span>
+              ) : null}
             </div>
           )}
 
@@ -382,7 +524,7 @@ export const ProfileSetupPage: React.FC = () => {
                     id="setup-phone"
                     type="tel"
                     value={phone}
-                    onChange={e => setPhone(e.target.value)}
+                    onChange={e => { markDirty(); setPhone(e.target.value); }}
                     placeholder="e.g. +91 98765 43210"
                     maxLength={30}
                     className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
@@ -404,7 +546,7 @@ export const ProfileSetupPage: React.FC = () => {
                     id="setup-whatsapp"
                     type="tel"
                     value={sameAsPhone ? phone : whatsappNumber}
-                    onChange={e => setWhatsappNumber(e.target.value)}
+                    onChange={e => { markDirty(); setWhatsappNumber(e.target.value); }}
                     disabled={sameAsPhone}
                     placeholder="e.g. +91 98765 43210"
                     maxLength={30}
@@ -442,7 +584,7 @@ export const ProfileSetupPage: React.FC = () => {
                     id="setup-linkedin"
                     type="url"
                     value={linkedinUrl}
-                    onChange={e => setLinkedinUrl(e.target.value)}
+                    onChange={e => { markDirty(); setLinkedinUrl(e.target.value); }}
                     placeholder="https://www.linkedin.com/in/username"
                     maxLength={300}
                     className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
@@ -464,7 +606,7 @@ export const ProfileSetupPage: React.FC = () => {
                     id="setup-github"
                     type="text"
                     value={githubUsername}
-                    onChange={e => setGithubUsername(e.target.value)}
+                    onChange={e => { markDirty(); setGithubUsername(e.target.value); }}
                     placeholder="e.g. username"
                     maxLength={120}
                     autoComplete="off"
@@ -509,7 +651,7 @@ export const ProfileSetupPage: React.FC = () => {
                   id="setup-bio"
                   rows={3}
                   value={bio}
-                  onChange={e => setBio(e.target.value)}
+                  onChange={e => { markDirty(); setBio(e.target.value); }}
                   maxLength={MAX_BIO_LENGTH}
                   placeholder={
                     isFaculty
@@ -570,9 +712,10 @@ export const ProfileSetupPage: React.FC = () => {
                             <span>{item}</span>
                             <button
                               type="button"
-                              onClick={() =>
-                                setAreasOfExpertise(prev => removeProfileTag(prev, idx))
-                              }
+                              onClick={() => {
+                                markDirty();
+                                setAreasOfExpertise(prev => removeProfileTag(prev, idx));
+                              }}
                               className="text-slate-400 hover:text-[#2563EB] cursor-pointer"
                               aria-label={`Remove ${item}`}
                             >
@@ -631,7 +774,10 @@ export const ProfileSetupPage: React.FC = () => {
                             <span>{item}</span>
                             <button
                               type="button"
-                              onClick={() => setInterests(prev => removeProfileTag(prev, idx))}
+                              onClick={() => {
+                                markDirty();
+                                setInterests(prev => removeProfileTag(prev, idx));
+                              }}
                               className="text-indigo-400 hover:text-indigo-900 cursor-pointer"
                               aria-label={`Remove ${item}`}
                             >
@@ -692,7 +838,10 @@ export const ProfileSetupPage: React.FC = () => {
                             <span>{item}</span>
                             <button
                               type="button"
-                              onClick={() => setSkills(prev => removeProfileTag(prev, idx))}
+                              onClick={() => {
+                                markDirty();
+                                setSkills(prev => removeProfileTag(prev, idx));
+                              }}
                               className="text-blue-400 hover:text-blue-900 cursor-pointer"
                               aria-label={`Remove ${item}`}
                             >
@@ -751,7 +900,10 @@ export const ProfileSetupPage: React.FC = () => {
                             <span>{item}</span>
                             <button
                               type="button"
-                              onClick={() => setInterests(prev => removeProfileTag(prev, idx))}
+                              onClick={() => {
+                                markDirty();
+                                setInterests(prev => removeProfileTag(prev, idx));
+                              }}
                               className="text-indigo-400 hover:text-indigo-900 cursor-pointer"
                               aria-label={`Remove ${item}`}
                             >

@@ -8,11 +8,20 @@ import {
   query,
   where,
   arrayUnion,
-  onSnapshot
+  onSnapshot,
+  runTransaction,
+  serverTimestamp,
+  addDoc
 } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { GroupTeam, Role } from '../types';
 import { isActiveOfficialDesk } from './deskService';
+import {
+  assertNoUndefinedDeep,
+  buildMembershipApprovalWrites,
+  buildMembershipRejectionWrites,
+  stripUndefinedDeep
+} from '../utils/membershipAdmin';
 
 export interface UserDeskMembershipState {
   activeDeskIds: string[];
@@ -345,6 +354,19 @@ export const membershipService = {
       throw new Error('This desk requires administrator approval. Please submit a join request instead.');
     }
 
+    const userSnap = await getDoc(doc(db, 'users', uid));
+    const userData = userSnap.exists() ? userSnap.data() : {};
+    if (userData?.accountStatus === 'deactivated' || userData?.isDisabled === true) {
+      throw new Error('Your account has been deactivated by an administrator.');
+    }
+    if (userData?.restrictions?.deskJoinRestricted === true) {
+      throw new Error(
+        userData?.restrictions?.restrictionReason
+          ? `Joining desks is restricted: ${userData.restrictions.restrictionReason}`
+          : 'Joining desks is currently restricted for your account.'
+      );
+    }
+
     const membershipId = `${deskId}_${uid}`;
     const existingMembership = await getDoc(doc(db, 'deskMembers', membershipId));
     if (existingMembership.exists() && isActiveMembershipStatus(existingMembership.data()?.status)) {
@@ -352,13 +374,15 @@ export const membershipService = {
     }
 
     const now = new Date().toISOString();
-    await setDoc(doc(db, 'deskMembers', membershipId), {
+    const payload = stripUndefinedDeep({
       deskId,
       uid,
       role,
       status: 'active',
       joinedAt: now
     });
+    assertNoUndefinedDeep(payload, 'deskMembers.joinOpenDesk');
+    await setDoc(doc(db, 'deskMembers', membershipId), payload);
 
     return 'joined';
   },
@@ -406,6 +430,17 @@ export const membershipService = {
 
     const userSnap = await getDoc(doc(db, 'users', uid));
     const userData = userSnap.exists() ? userSnap.data() : {};
+    if (userData?.accountStatus === 'deactivated' || userData?.isDisabled === true) {
+      throw new Error('Your account has been deactivated by an administrator.');
+    }
+    if (userData?.restrictions?.deskJoinRestricted === true) {
+      throw new Error(
+        userData?.restrictions?.restrictionReason
+          ? `Desk requests are restricted: ${userData.restrictions.restrictionReason}`
+          : 'Submitting desk join requests is currently restricted for your account.'
+      );
+    }
+
     const existingRejected: string[] = Array.isArray(userData?.rejectedDeskRequestIds)
       ? userData.rejectedDeskRequestIds.map(String)
       : [];
@@ -450,5 +485,262 @@ export const membershipService = {
     );
 
     return 'requested';
+  },
+
+  async approveDeskMembershipRequest(params: {
+    deskId: string;
+    deskName: string;
+    uid: string;
+    userName: string;
+    role: Role;
+    adminUid: string;
+    adminName: string;
+    requestedAt?: unknown;
+  }): Promise<void> {
+    const activeAdminUid = auth.currentUser?.uid || params.adminUid;
+    if (!activeAdminUid) {
+      throw new Error('Administrator session required to approve membership requests.');
+    }
+
+    const membershipId = `${params.deskId}_${params.uid}`;
+    const memberRef = doc(db, 'deskMembers', membershipId);
+    const userRef = doc(db, 'users', params.uid);
+    const deskRef = doc(db, 'desks', params.deskId);
+    const nowIso = new Date().toISOString();
+
+    await runTransaction(db, async tx => {
+      const [memberSnap, userSnap, deskSnap] = await Promise.all([
+        tx.get(memberRef),
+        tx.get(userRef),
+        tx.get(deskRef)
+      ]);
+
+      const { memberDoc, userUpdate, deskUpdate } = buildMembershipApprovalWrites(
+        {
+          deskId: params.deskId,
+          uid: params.uid,
+          role: params.role,
+          adminUid: activeAdminUid,
+          adminName: params.adminName,
+          requestedAt: params.requestedAt,
+          nowIso,
+          serverTimestampSentinel: serverTimestamp()
+        },
+        {
+          memberDocExists: memberSnap.exists(),
+          memberStatus: memberSnap.exists() ? memberSnap.data()?.status : undefined,
+          memberRequestedAt: memberSnap.exists() ? memberSnap.data()?.requestedAt : undefined,
+          userData: userSnap.exists() ? userSnap.data() : null,
+          deskData: deskSnap.exists() ? deskSnap.data() : null
+        }
+      );
+
+      tx.set(memberRef, memberDoc);
+      if (userSnap.exists()) {
+        tx.update(userRef, userUpdate);
+      }
+      if (deskSnap.exists()) {
+        tx.update(deskRef, deskUpdate);
+      }
+    });
+
+    const cleanAdminName = params.adminName.trim() || auth.currentUser?.email || 'Administrator';
+    await addDoc(collection(db, 'activityLogs'), {
+      action: 'Approved Desk Membership',
+      target: `${params.userName} (${params.deskName})`,
+      summary: `Administrator ${cleanAdminName} approved ${params.userName} for desk ${params.deskName}.`,
+      deskId: params.deskId,
+      deskName: params.deskName,
+      targetUid: params.uid,
+      actorUid: activeAdminUid,
+      userName: cleanAdminName,
+      userAvatar: '',
+      category: 'admin',
+      createdAt: nowIso,
+      timestamp: nowIso
+    });
+
+    try {
+      await addDoc(collection(db, 'notifications'), {
+        recipientUid: params.uid,
+        title: `Desk Membership Approved: ${params.deskName}`,
+        message: `Your join request for "${params.deskName}" was approved. You can now enter the workspace.`,
+        type: 'group',
+        read: false,
+        linkTo: `/desk/${params.deskId}`,
+        timestamp: nowIso,
+        createdAt: nowIso
+      });
+    } catch (notifErr) {
+      console.warn('[MembershipService] Notification creation warning after approval:', notifErr);
+    }
+  },
+
+  async rejectDeskMembershipRequest(params: {
+    deskId: string;
+    deskName: string;
+    uid: string;
+    userName: string;
+    role: Role;
+    adminUid: string;
+    adminName: string;
+    requestedAt?: unknown;
+    rejectionReason?: string;
+  }): Promise<void> {
+    const activeAdminUid = auth.currentUser?.uid || params.adminUid;
+    if (!activeAdminUid) {
+      throw new Error('Administrator session required to reject membership requests.');
+    }
+
+    const membershipId = `${params.deskId}_${params.uid}`;
+    const memberRef = doc(db, 'deskMembers', membershipId);
+    const userRef = doc(db, 'users', params.uid);
+    const deskRef = doc(db, 'desks', params.deskId);
+    const nowIso = new Date().toISOString();
+    const cleanReason = (params.rejectionReason || '').trim();
+
+    await runTransaction(db, async tx => {
+      const [memberSnap, userSnap, deskSnap] = await Promise.all([
+        tx.get(memberRef),
+        tx.get(userRef),
+        tx.get(deskRef)
+      ]);
+
+      const { memberDoc, userUpdate, deskUpdate } = buildMembershipRejectionWrites(
+        {
+          deskId: params.deskId,
+          uid: params.uid,
+          role: params.role,
+          adminUid: activeAdminUid,
+          adminName: params.adminName,
+          requestedAt: params.requestedAt,
+          rejectionReason: cleanReason,
+          nowIso,
+          serverTimestampSentinel: serverTimestamp()
+        },
+        {
+          memberDocExists: memberSnap.exists(),
+          memberStatus: memberSnap.exists() ? memberSnap.data()?.status : undefined,
+          memberRequestedAt: memberSnap.exists() ? memberSnap.data()?.requestedAt : undefined,
+          userData: userSnap.exists() ? userSnap.data() : null,
+          deskData: deskSnap.exists() ? deskSnap.data() : null
+        }
+      );
+
+      tx.set(memberRef, memberDoc);
+      if (userSnap.exists()) {
+        tx.update(userRef, userUpdate);
+      }
+      if (deskSnap.exists()) {
+        tx.update(deskRef, deskUpdate);
+      }
+    });
+
+    const cleanAdminName = params.adminName.trim() || auth.currentUser?.email || 'Administrator';
+    await addDoc(collection(db, 'activityLogs'), {
+      action: 'Rejected Desk Membership',
+      target: `${params.userName} (${params.deskName})`,
+      summary: cleanReason
+        ? `Administrator ${cleanAdminName} rejected ${params.userName} for desk ${params.deskName}. Reason: ${cleanReason}`
+        : `Administrator ${cleanAdminName} rejected ${params.userName} for desk ${params.deskName}.`,
+      deskId: params.deskId,
+      deskName: params.deskName,
+      targetUid: params.uid,
+      ...(cleanReason ? { rejectionReason: cleanReason } : {}),
+      actorUid: activeAdminUid,
+      userName: cleanAdminName,
+      userAvatar: '',
+      category: 'admin',
+      createdAt: nowIso,
+      timestamp: nowIso
+    });
+
+    try {
+      await addDoc(collection(db, 'notifications'), {
+        recipientUid: params.uid,
+        title: `Desk Membership Request Declined: ${params.deskName}`,
+        message: cleanReason
+          ? `Your join request for "${params.deskName}" was declined. Reason: ${cleanReason}`
+          : `Your join request for "${params.deskName}" was declined by the administrator.`,
+        type: 'alert',
+        read: false,
+        timestamp: nowIso,
+        createdAt: nowIso
+      });
+    } catch (notifErr) {
+      console.warn('[MembershipService] Notification creation warning after rejection:', notifErr);
+    }
+  },
+
+  async removeDeskMemberByAdmin(params: {
+    deskId: string;
+    deskName: string;
+    uid: string;
+    userName: string;
+    adminUid: string;
+    adminName: string;
+  }): Promise<void> {
+    const activeAdminUid = auth.currentUser?.uid || params.adminUid;
+    if (!activeAdminUid) {
+      throw new Error('Administrator session required to remove desk members.');
+    }
+
+    const membershipId = `${params.deskId}_${params.uid}`;
+    const memberRef = doc(db, 'deskMembers', membershipId);
+    const userRef = doc(db, 'users', params.uid);
+    const deskRef = doc(db, 'desks', params.deskId);
+    const nowIso = new Date().toISOString();
+
+    await runTransaction(db, async tx => {
+      const [memberSnap, userSnap, deskSnap] = await Promise.all([
+        tx.get(memberRef),
+        tx.get(userRef),
+        tx.get(deskRef)
+      ]);
+
+      if (memberSnap.exists()) {
+        tx.delete(memberRef);
+      }
+
+      if (userSnap.exists()) {
+        const userData = userSnap.data();
+        const nextJoined = Array.isArray(userData.joinedDeskIds)
+          ? userData.joinedDeskIds.map(String).filter(id => id !== params.deskId)
+          : [];
+        tx.update(userRef, {
+          joinedDeskIds: nextJoined,
+          deskJoined: nextJoined.length > 0,
+          updatedAt: nowIso
+        });
+      }
+
+      if (deskSnap.exists()) {
+        const deskData = deskSnap.data();
+        const nextMembers = Array.isArray(deskData.members)
+          ? deskData.members.map(String).filter(id => id !== params.uid)
+          : [];
+        tx.update(deskRef, {
+          members: nextMembers,
+          updatedAt: nowIso,
+          updatedBy: activeAdminUid
+        });
+      }
+    });
+
+    const cleanAdminName = params.adminName.trim() || 'Administrator';
+    await addDoc(collection(db, 'activityLogs'), {
+      action: 'Removed Desk Member',
+      target: `${params.userName} (${params.deskName})`,
+      summary: `Administrator ${cleanAdminName} removed ${params.userName} from desk ${params.deskName}.`,
+      deskId: params.deskId,
+      deskName: params.deskName,
+      targetUid: params.uid,
+      actorUid: activeAdminUid,
+      userName: cleanAdminName,
+      userAvatar: '',
+      category: 'admin',
+      createdAt: nowIso,
+      timestamp: nowIso
+    });
   }
 };

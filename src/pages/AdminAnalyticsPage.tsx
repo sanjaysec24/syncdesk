@@ -18,8 +18,9 @@ import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { GroupTeam, User, ActivityLogItem } from '../types';
 import { AdminLayout } from '../components/admin/AdminLayout';
+import { AnalyticsDateRange, computeAdminAnalyticsStats } from '../utils/adminGovernance';
 
-type DateRangeFilter = 'all' | '7days' | '30days';
+type DateRangeFilter = AnalyticsDateRange;
 
 export const AdminAnalyticsPage: React.FC = () => {
   const [users, setUsers] = useState<User[]>([]);
@@ -120,50 +121,14 @@ export const AdminAnalyticsPage: React.FC = () => {
   }, [nonce]);
 
   const analytics = useMemo(() => {
-    const students = users.filter(u => u.role === 'student');
-    const faculty = users.filter(u => u.role === 'faculty');
-    const activeDesks = desks.filter(d => d.isDeleted !== true && d.isActive !== false);
-
-    let activeMembershipsCount = 0;
-    let pendingMembershipsCount = 0;
-    let rejectedMembershipsCount = 0;
-
-    memberships.forEach(m => {
-      if (m.status === 'pending') pendingMembershipsCount += 1;
-      else if (m.status === 'rejected') rejectedMembershipsCount += 1;
-      else activeMembershipsCount += 1;
+    return computeAdminAnalyticsStats({
+      users,
+      desks,
+      memberships,
+      activityLogs,
+      dateRange
     });
-
-    // Desk membership distribution count per desk
-    const deskCountMap = new Map<string, number>();
-    memberships.forEach(m => {
-      if (m.status !== 'pending' && m.status !== 'rejected' && m.deskId) {
-        deskCountMap.set(m.deskId, (deskCountMap.get(m.deskId) || 0) + 1);
-      }
-    });
-
-    const deskPopularity = desks
-      .filter(d => d.isDeleted !== true)
-      .map(d => ({
-        id: d.id,
-        name: d.name,
-        category: d.category,
-        membersCount: deskCountMap.get(d.id) || 0
-      }))
-      .sort((a, b) => b.membersCount - a.membersCount);
-
-    return {
-      totalStudents: students.length,
-      totalFaculty: faculty.length,
-      totalDesks: desks.filter(d => d.isDeleted !== true).length,
-      activeDesks: activeDesks.length,
-      archivedDesks: desks.filter(d => d.isDeleted === true).length,
-      activeMemberships: activeMembershipsCount,
-      pendingMemberships: pendingMembershipsCount,
-      rejectedMemberships: rejectedMembershipsCount,
-      deskPopularity
-    };
-  }, [users, desks, memberships]);
+  }, [users, desks, memberships, activityLogs, dateRange]);
 
   return (
     <AdminLayout
@@ -182,7 +147,17 @@ export const AdminAnalyticsPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <select
+              aria-label="Analytics time range"
+              value={dateRange}
+              onChange={e => setDateRange(e.target.value as DateRangeFilter)}
+              className="bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs font-bold text-[#14264B] focus:outline-none cursor-pointer"
+            >
+              <option value="all">All Time</option>
+              <option value="30days">Last 30 Days</option>
+              <option value="7days">Last 7 Days</option>
+            </select>
             <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-700">
               <BarChart3 className="w-4 h-4 text-[#2563EB]" />
               <span>Live Firestore Data</span>
@@ -274,8 +249,10 @@ export const AdminAnalyticsPage: React.FC = () => {
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 flex items-center justify-between gap-4">
               <div className="space-y-1">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Activity Audits</span>
-                <div className="text-3xl font-extrabold text-[#14264B] tabular-nums">{activityLogs.length}</div>
-                <p className="text-[11px] text-slate-500">Total logged system actions</p>
+                <div className="text-3xl font-extrabold text-[#14264B] tabular-nums">{analytics.filteredLogsCount}</div>
+                <p className="text-[11px] text-slate-500">
+                  {dateRange === 'all' ? 'Total logged system actions' : 'Logged actions in range'}
+                </p>
               </div>
               <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
                 <Activity className="w-6 h-6" />

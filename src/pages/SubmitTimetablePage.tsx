@@ -73,12 +73,16 @@ export const SubmitTimetablePage: React.FC = () => {
   );
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [error, setError] = useState('');
   const [actionFeedback, setActionFeedback] = useState('');
   const [success, setSuccess] = useState(false);
 
   const hydratedRef = useRef(false);
+  const finalizedRef = useRef(false);
   const lastDraftSnapshotRef = useRef('');
+  const latestClassesRef = useRef<StudentSubjectAssignment[]>([]);
+  latestClassesRef.current = classes;
 
   useEffect(() => {
     if (!currentUser.id) {
@@ -285,13 +289,15 @@ export const SubmitTimetablePage: React.FC = () => {
 
   // Save draft checkpoint to Firestore without ever marking timetable or onboarding complete
   useEffect(() => {
-    if (!hydratedRef.current || loadingInitial || isLocked) return;
+    if (!hydratedRef.current || loadingInitial || isLocked || finalizedRef.current) return;
     if (!currentUser.id || auth.currentUser?.uid !== currentUser.id) return;
 
     const snapshot = serializeAssignments(classes);
     if (snapshot === lastDraftSnapshotRef.current) return;
 
     const timer = window.setTimeout(async () => {
+      if (finalizedRef.current) return;
+      setAutoSaveState('saving');
       try {
         const draftSchedule = buildStudentDayTimetable(classes);
         await timetableService.saveTimetable(currentUser.id, draftSchedule, 'DRAFT');
@@ -305,13 +311,36 @@ export const SubmitTimetablePage: React.FC = () => {
           { throwOnError: false, preserveProfileCompleted: true }
         );
         lastDraftSnapshotRef.current = snapshot;
+        setAutoSaveState('saved');
       } catch (err) {
         console.warn('[StudentTimetable] Auto-draft checkpoint warning:', err);
+        setAutoSaveState('error');
       }
     }, 650);
 
     return () => window.clearTimeout(timer);
   }, [classes, loadingInitial, isLocked, currentUser.id, updateUserProfile]);
+
+  // Flush pending draft on pagehide/unmount so exiting quickly never loses timetable progress
+  useEffect(() => {
+    const flushPendingDraft = () => {
+      if (!hydratedRef.current || isLocked || finalizedRef.current) return;
+      const activeUid = auth.currentUser?.uid;
+      if (!activeUid || activeUid !== currentUser.id) return;
+      const latest = latestClassesRef.current;
+      const snapshot = serializeAssignments(latest);
+      if (snapshot === lastDraftSnapshotRef.current) return;
+      lastDraftSnapshotRef.current = snapshot;
+      const draftSchedule = buildStudentDayTimetable(latest);
+      timetableService.saveTimetable(activeUid, draftSchedule, 'DRAFT').catch(() => {});
+    };
+
+    window.addEventListener('pagehide', flushPendingDraft);
+    return () => {
+      window.removeEventListener('pagehide', flushPendingDraft);
+      flushPendingDraft();
+    };
+  }, [currentUser.id, isLocked]);
 
   const handleFinalizeSubmission = async () => {
     if (isLocked || submitting) return;
@@ -330,6 +359,7 @@ export const SubmitTimetablePage: React.FC = () => {
     }
 
     const schedule = buildStudentDayTimetable(classes);
+    finalizedRef.current = true;
     setSubmitting(true);
 
     try {
@@ -345,11 +375,13 @@ export const SubmitTimetablePage: React.FC = () => {
         { throwOnError: true, preserveProfileCompleted: true }
       );
 
+      lastDraftSnapshotRef.current = serializeAssignments(classes);
       setIsLocked(true);
       setShowReviewModal(false);
       setSuccess(true);
       navigate('/student/dashboard#available-desks', { replace: true });
     } catch (err: any) {
+      finalizedRef.current = false;
       setShowReviewModal(false);
       setError(
         err?.message ||
@@ -374,9 +406,9 @@ export const SubmitTimetablePage: React.FC = () => {
       <Header />
 
       <main className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 relative z-10">
-        <BackButton
-          fallbackPath={currentUser.onboardingCompleted ? '/student/dashboard' : '/profile/complete'}
-        />
+        {(currentUser.onboardingCompleted || isLocked) && (
+          <BackButton fallbackPath="/student/dashboard" />
+        )}
 
         {/* Hero Section */}
         <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200/80 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
@@ -386,6 +418,12 @@ export const SubmitTimetablePage: React.FC = () => {
                 Student Timetable Submission
               </span>
               <span className="text-xs text-slate-400">Saveetha Engineering College</span>
+              {!isLocked && autoSaveState === 'saving' && (
+                <span className="text-[11px] font-bold text-slate-500">Saving draft...</span>
+              )}
+              {!isLocked && autoSaveState === 'saved' && (
+                <span className="text-[11px] font-bold text-emerald-600">Draft saved</span>
+              )}
             </div>
             <h2 className="text-2xl sm:text-3xl font-black text-[#14264B]">
               Submit Weekly Schedule

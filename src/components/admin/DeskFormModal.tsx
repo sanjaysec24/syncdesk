@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Info, Upload, X } from 'lucide-react';
 import { DeskIconKey, GroupTeam } from '../../types';
 import {
   DESK_CATEGORIES,
   DeskFormPayload,
+  deskService,
   isSoftDeletedDesk,
   isValidDeskImageUrl
 } from '../../services/deskService';
@@ -70,12 +71,17 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
   const [validationError, setValidationError] = useState('');
   const [awaitingPolicyConfirm, setAwaitingPolicyConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setValidationError('');
     setAwaitingPolicyConfirm(false);
     setSubmitting(false);
+    setUploadingImage(false);
+    setUploadProgress(null);
 
     if (mode === 'edit' && initialDesk) {
       const activeFlag =
@@ -136,9 +142,31 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
     }
   };
 
+  const handleDeskImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || uploadingImage) return;
+
+    setValidationError('');
+    setUploadingImage(true);
+    setUploadProgress(0);
+    try {
+      const slugHint = initialDesk?.id || name.trim() || 'desk';
+      const downloadUrl = await deskService.uploadDeskImage(slugHint, file, pct => {
+        setUploadProgress(pct);
+      });
+      setAvatar(downloadUrl);
+    } catch (err: any) {
+      setValidationError(err?.message || 'Unable to upload desk image. Please try again.');
+    } finally {
+      setUploadingImage(false);
+      setUploadProgress(null);
+    }
+  };
+
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || uploadingImage) return;
     setValidationError('');
 
     const trimmedName = name.trim();
@@ -405,7 +433,23 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
                 placeholder="Optional image URL (https://... or /il.png)"
                 className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
               />
-              <div className="flex items-center gap-1.5 shrink-0">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleDeskImageFileChange}
+                className="hidden"
+              />
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={uploadingImage || submitting}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#2563EB] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{uploadingImage ? `Uploading ${uploadProgress ?? 0}%` : 'Upload Image'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setAvatar('/il.png')}
@@ -424,6 +468,14 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
                 )}
               </div>
             </div>
+            {uploadingImage && (
+              <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                <div
+                  className="bg-[#2563EB] h-full transition-all duration-150"
+                  style={{ width: `${uploadProgress ?? 10}%` }}
+                />
+              </div>
+            )}
           </div>
 
           {/* Joining Policy */}
@@ -562,10 +614,12 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || uploadingImage}
               className="px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
             >
-              {submitting
+              {uploadingImage
+                ? 'Uploading Image...'
+                : submitting
                 ? mode === 'create'
                   ? 'Creating Desk...'
                   : 'Saving Changes...'

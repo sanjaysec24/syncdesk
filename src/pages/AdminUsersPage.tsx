@@ -3,24 +3,26 @@ import {
   AlertTriangle,
   Briefcase,
   CheckCircle2,
-  Clock,
-  Filter,
   GraduationCap,
-  Mail,
+  Lock,
   RefreshCw,
   Search,
-  Shield,
+  ShieldAlert,
+  Unlock,
   UserCheck,
   Users,
   X
 } from 'lucide-react';
-import { collection, onSnapshot, doc, getDoc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
-import { User, Role } from '../types';
+import { collection, onSnapshot } from 'firebase/firestore';
+import { auth, db } from '../lib/firebase';
+import { useApp } from '../context/AppContext';
+import { userService } from '../services/userService';
+import { isUserAccountDeactivated } from '../utils/adminGovernance';
+import { User } from '../types';
 import { AdminLayout } from '../components/admin/AdminLayout';
 
 type UserTab = 'student' | 'faculty';
-type VerificationFilter = 'all' | 'verified' | 'unverified';
+type VerificationFilter = 'all' | 'verified' | 'unverified' | 'deactivated' | 'restricted';
 
 const formatUserDate = (isoString?: string): string => {
   if (!isoString) return '—';
@@ -34,6 +36,7 @@ const formatUserDate = (isoString?: string): string => {
 };
 
 export const AdminUsersPage: React.FC = () => {
+  const { currentUser } = useApp();
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -47,6 +50,13 @@ export const AdminUsersPage: React.FC = () => {
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
+  const [deskJoinRestrictedInput, setDeskJoinRestrictedInput] = useState(false);
+  const [messagingRestrictedInput, setMessagingRestrictedInput] = useState(false);
+  const [restrictionReasonInput, setRestrictionReasonInput] = useState('');
+  const [savingGovernance, setSavingGovernance] = useState(false);
+  const [confirmDeactivateOpen, setConfirmDeactivateOpen] = useState(false);
+  const [actionBanner, setActionBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
   useEffect(() => {
     setLoading(true);
     setLoadError(null);
@@ -57,6 +67,7 @@ export const AdminUsersPage: React.FC = () => {
         const fetched: User[] = [];
         snapshot.docs.forEach(d => {
           const data = d.data() as User;
+          if (data.isDeleted === true || Boolean(data.deletedAt)) return;
           const role = data.role;
           // Filter out admins from Student and Faculty directories
           if (role !== 'admin') {
@@ -130,16 +141,97 @@ export const AdminUsersPage: React.FC = () => {
       }
 
       const isVerified = Boolean(u.emailVerified || u.profileCompleted);
+      const isDeactivated = isUserAccountDeactivated(u);
+      const isRestricted = Boolean(
+        u.restrictions?.deskJoinRestricted || u.restrictions?.messagingRestricted
+      );
+
       if (verificationFilter === 'verified' && !isVerified) return false;
       if (verificationFilter === 'unverified' && isVerified) return false;
+      if (verificationFilter === 'deactivated' && !isDeactivated) return false;
+      if (verificationFilter === 'restricted' && !isRestricted) return false;
 
       return true;
     });
   }, [currentTabUsers, searchQuery, departmentFilter, verificationFilter]);
 
+  const activeSelectedUser = useMemo(() => {
+    if (!selectedUser) return null;
+    return users.find(u => u.id === selectedUser.id) || selectedUser;
+  }, [users, selectedUser]);
+
   const openUserDetail = (user: User) => {
     setSelectedUser(user);
+    setDeskJoinRestrictedInput(Boolean(user.restrictions?.deskJoinRestricted));
+    setMessagingRestrictedInput(Boolean(user.restrictions?.messagingRestricted));
+    setRestrictionReasonInput(user.restrictions?.restrictionReason || '');
+    setConfirmDeactivateOpen(false);
     setDrawerOpen(true);
+  };
+
+  const handleToggleAccountActivation = async (target: User, nextStatus: 'active' | 'deactivated') => {
+    if (savingGovernance) return;
+    setSavingGovernance(true);
+    setActionBanner(null);
+
+    try {
+      await userService.adminUpdateUserGovernance({
+        uid: target.id,
+        userName: target.name || target.email || 'User',
+        adminUid: auth.currentUser?.uid || currentUser.id,
+        adminName: currentUser.name || 'Administrator',
+        accountStatus: nextStatus
+      });
+      setConfirmDeactivateOpen(false);
+      setActionBanner({
+        type: 'success',
+        text:
+          nextStatus === 'deactivated'
+            ? `Deactivated account for ${target.name || target.email}. User is now signed out and blocked from signing in.`
+            : `Reactivated account for ${target.name || target.email}.`
+      });
+    } catch (err: any) {
+      setActionBanner({
+        type: 'error',
+        text: err?.message || 'Unable to update user account status.'
+      });
+    } finally {
+      setSavingGovernance(false);
+    }
+  };
+
+  const handleSaveRestrictions = async (target: User) => {
+    if (savingGovernance) return;
+    setSavingGovernance(true);
+    setActionBanner(null);
+
+    try {
+      await userService.adminUpdateUserGovernance({
+        uid: target.id,
+        userName: target.name || target.email || 'User',
+        adminUid: auth.currentUser?.uid || currentUser.id,
+        adminName: currentUser.name || 'Administrator',
+        restrictions: {
+          deskJoinRestricted: deskJoinRestrictedInput,
+          messagingRestricted: messagingRestrictedInput,
+          restrictionReason: restrictionReasonInput.trim()
+        }
+      });
+      setActionBanner({
+        type: 'success',
+        text:
+          deskJoinRestrictedInput || messagingRestrictedInput
+            ? `Saved account restrictions for ${target.name || target.email}.`
+            : `Cleared all restrictions for ${target.name || target.email}.`
+      });
+    } catch (err: any) {
+      setActionBanner({
+        type: 'error',
+        text: err?.message || 'Unable to update user restrictions.'
+      });
+    } finally {
+      setSavingGovernance(false);
+    }
   };
 
   return (
@@ -232,7 +324,33 @@ export const AdminUsersPage: React.FC = () => {
           })}
         </section>
 
-        {/* Load Error Banner */}
+        {/* Load & Action Banners */}
+        {actionBanner && (
+          <div
+            className={`p-4 rounded-2xl border text-xs sm:text-sm font-bold flex items-center justify-between gap-3 ${
+              actionBanner.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-rose-50 border-rose-200 text-rose-800'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {actionBanner.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              )}
+              <span>{actionBanner.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActionBanner(null)}
+              className="text-xs font-bold underline cursor-pointer shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {loadError && (
           <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-bold flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -318,14 +436,16 @@ export const AdminUsersPage: React.FC = () => {
             </select>
 
             <select
-              aria-label="Filter by verification status"
+              aria-label="Filter by account status"
               value={verificationFilter}
               onChange={e => setVerificationFilter(e.target.value as VerificationFilter)}
               className="bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
             >
-              <option value="all">All Verification Statuses</option>
+              <option value="all">All Account Statuses</option>
               <option value="verified">Verified Only</option>
-              <option value="unverified">Unverified Only</option>
+              <option value="unverified">Pending Verification</option>
+              <option value="restricted">Restricted Accounts</option>
+              <option value="deactivated">Deactivated Accounts</option>
             </select>
           </div>
         </div>
@@ -364,6 +484,10 @@ export const AdminUsersPage: React.FC = () => {
                   {filteredUsers.map(u => {
                     const identifier = activeTab === 'student' ? u.regNumber || '—' : u.employeeId || '—';
                     const isVerified = Boolean(u.emailVerified || u.profileCompleted);
+                    const isDeactivated = isUserAccountDeactivated(u);
+                    const isRestricted = Boolean(
+                      u.restrictions?.deskJoinRestricted || u.restrictions?.messagingRestricted
+                    );
 
                     return (
                       <tr key={u.id} className="hover:bg-slate-50/70 transition-colors">
@@ -398,16 +522,31 @@ export const AdminUsersPage: React.FC = () => {
                         </td>
 
                         <td className="py-3.5 px-4 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold ${
-                              isVerified
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-amber-50 text-amber-700 border border-amber-200'
-                            }`}
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>{isVerified ? 'Verified' : 'Pending Verification'}</span>
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {isDeactivated ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                <Lock className="w-3.5 h-3.5" />
+                                <span>Deactivated</span>
+                              </span>
+                            ) : (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold ${
+                                  isVerified
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : 'bg-amber-50 text-amber-700 border border-amber-200'
+                                }`}
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>{isVerified ? 'Verified' : 'Pending Verification'}</span>
+                              </span>
+                            )}
+                            {isRestricted && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                <ShieldAlert className="w-3 h-3" />
+                                <span>Restricted</span>
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         <td className="py-3.5 px-4 whitespace-nowrap text-xs text-slate-600 font-semibold tabular-nums">
@@ -420,7 +559,7 @@ export const AdminUsersPage: React.FC = () => {
                             onClick={() => openUserDetail(u)}
                             className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#14264B] text-xs font-bold transition-colors cursor-pointer"
                           >
-                            View Profile
+                            Manage & View
                           </button>
                         </td>
                       </tr>
@@ -435,6 +574,10 @@ export const AdminUsersPage: React.FC = () => {
               {filteredUsers.map(u => {
                 const identifier = activeTab === 'student' ? u.regNumber || '—' : u.employeeId || '—';
                 const isVerified = Boolean(u.emailVerified || u.profileCompleted);
+                const isDeactivated = isUserAccountDeactivated(u);
+                const isRestricted = Boolean(
+                  u.restrictions?.deskJoinRestricted || u.restrictions?.messagingRestricted
+                );
 
                 return (
                   <article key={u.id} className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 space-y-3">
@@ -453,13 +596,24 @@ export const AdminUsersPage: React.FC = () => {
                         </div>
                       </div>
 
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold shrink-0 ${
-                          isVerified ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
-                        }`}
-                      >
-                        {isVerified ? 'Verified' : 'Pending'}
-                      </span>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                            isDeactivated
+                              ? 'bg-rose-50 text-rose-700'
+                              : isVerified
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-amber-50 text-amber-700'
+                          }`}
+                        >
+                          {isDeactivated ? 'Deactivated' : isVerified ? 'Verified' : 'Pending'}
+                        </span>
+                        {isRestricted && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800">
+                            Restricted
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 text-xs py-2 border-y border-slate-100">
@@ -484,7 +638,7 @@ export const AdminUsersPage: React.FC = () => {
                         onClick={() => openUserDetail(u)}
                         className="px-3.5 py-1.5 rounded-xl bg-[#2563EB] text-white text-xs font-bold cursor-pointer"
                       >
-                        View Profile
+                        Manage & View
                       </button>
                     </div>
                   </article>
@@ -496,15 +650,16 @@ export const AdminUsersPage: React.FC = () => {
       </div>
 
       {/* User Detail Drawer / Modal */}
-      {drawerOpen && selectedUser && (
+      {drawerOpen && activeSelectedUser && (
         <div className="fixed inset-0 z-50 flex justify-end">
-          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={() => setDrawerOpen(false)} />
+          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={() => !savingGovernance && setDrawerOpen(false)} />
           <aside className="relative w-full max-w-md bg-white h-full border-l border-slate-200 shadow-2xl flex flex-col z-10 p-6 overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <h3 className="text-base font-extrabold text-[#14264B]">User Profile Details</h3>
+              <h3 className="text-base font-extrabold text-[#14264B]">User Profile & Governance</h3>
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
+                disabled={savingGovernance}
                 className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -513,71 +668,212 @@ export const AdminUsersPage: React.FC = () => {
 
             <div className="py-6 space-y-5">
               <div className="text-center space-y-3">
-                {selectedUser.avatar ? (
-                  <img src={selectedUser.avatar} alt={selectedUser.name} className="w-20 h-20 rounded-2xl object-cover border-2 border-white shadow-md mx-auto" />
+                {activeSelectedUser.avatar ? (
+                  <img src={activeSelectedUser.avatar} alt={activeSelectedUser.name} className="w-20 h-20 rounded-2xl object-cover border-2 border-white shadow-md mx-auto" />
                 ) : (
                   <div className="w-20 h-20 rounded-2xl bg-[#2563EB] text-white text-2xl font-bold flex items-center justify-center mx-auto">
-                    {(selectedUser.name || 'U')[0]?.toUpperCase()}
+                    {(activeSelectedUser.name || 'U')[0]?.toUpperCase()}
                   </div>
                 )}
                 <div>
-                  <h4 className="text-lg font-extrabold text-[#14264B]">{selectedUser.name}</h4>
-                  <span className="inline-block mt-1 px-3 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-blue-50 text-[#2563EB]">
-                    {selectedUser.role}
-                  </span>
+                  <h4 className="text-lg font-extrabold text-[#14264B]">{activeSelectedUser.name}</h4>
+                  <div className="flex items-center justify-center gap-2 mt-1">
+                    <span className="inline-block px-3 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-blue-50 text-[#2563EB]">
+                      {activeSelectedUser.role}
+                    </span>
+                    <span
+                      className={`inline-block px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider ${
+                        isUserAccountDeactivated(activeSelectedUser)
+                          ? 'bg-rose-50 text-rose-700'
+                          : 'bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      {isUserAccountDeactivated(activeSelectedUser) ? 'Deactivated' : 'Active'}
+                    </span>
+                  </div>
                 </div>
               </div>
 
               <div className="space-y-3 bg-slate-50 rounded-2xl p-4 border border-slate-100 text-xs">
                 <div className="flex justify-between py-1 border-b border-slate-200/60">
                   <span className="text-slate-500 font-medium">Email Address</span>
-                  <span className="font-bold text-[#14264B]">{selectedUser.email || '—'}</span>
+                  <span className="font-bold text-[#14264B]">{activeSelectedUser.email || '—'}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-slate-200/60">
                   <span className="text-slate-500 font-medium">
-                    {selectedUser.role === 'faculty' ? 'Faculty ID' : 'Registration Number'}
+                    {activeSelectedUser.role === 'faculty' ? 'Faculty ID' : 'Registration Number'}
                   </span>
                   <span className="font-bold font-mono text-[#14264B]">
-                    {selectedUser.role === 'faculty' ? selectedUser.employeeId || '—' : selectedUser.regNumber || '—'}
+                    {activeSelectedUser.role === 'faculty'
+                      ? activeSelectedUser.employeeId || '—'
+                      : activeSelectedUser.regNumber || '—'}
                   </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-slate-200/60">
                   <span className="text-slate-500 font-medium">Department</span>
-                  <span className="font-bold text-[#14264B]">{selectedUser.department || '—'}</span>
+                  <span className="font-bold text-[#14264B]">{activeSelectedUser.department || '—'}</span>
                 </div>
-                {selectedUser.role === 'student' && selectedUser.year && (
+                {activeSelectedUser.role === 'student' && activeSelectedUser.year && (
                   <div className="flex justify-between py-1 border-b border-slate-200/60">
                     <span className="text-slate-500 font-medium">Year / Class</span>
-                    <span className="font-bold text-[#14264B]">{selectedUser.year}</span>
+                    <span className="font-bold text-[#14264B]">{activeSelectedUser.year}</span>
                   </div>
                 )}
-                {selectedUser.role === 'faculty' && selectedUser.designation && (
+                {activeSelectedUser.role === 'faculty' && activeSelectedUser.designation && (
                   <div className="flex justify-between py-1 border-b border-slate-200/60">
                     <span className="text-slate-500 font-medium">Designation</span>
-                    <span className="font-bold text-[#14264B]">{selectedUser.designation}</span>
+                    <span className="font-bold text-[#14264B]">{activeSelectedUser.designation}</span>
                   </div>
                 )}
                 <div className="flex justify-between py-1">
                   <span className="text-slate-500 font-medium">Verification Status</span>
-                  <span className={`font-bold ${selectedUser.emailVerified ? 'text-emerald-600' : 'text-amber-600'}`}>
-                    {selectedUser.emailVerified ? 'Verified' : 'Pending'}
+                  <span className={`font-bold ${activeSelectedUser.emailVerified ? 'text-emerald-600' : 'text-amber-600'}`}>
+                    {activeSelectedUser.emailVerified ? 'Verified' : 'Pending'}
                   </span>
                 </div>
               </div>
 
-              {selectedUser.bio && (
+              {activeSelectedUser.bio && (
                 <div className="space-y-1">
                   <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Bio & Notes</span>
                   <p className="text-xs text-slate-700 bg-slate-50 rounded-xl p-3 border border-slate-100 leading-relaxed">
-                    {selectedUser.bio}
+                    {activeSelectedUser.bio}
                   </p>
                 </div>
               )}
+
+              {/* Account Governance: Activate / Deactivate */}
+              <div className="rounded-2xl border border-slate-200 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h5 className="text-xs font-extrabold text-[#14264B] uppercase tracking-wider">
+                      Account Access Status
+                    </h5>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {isUserAccountDeactivated(activeSelectedUser)
+                        ? 'Account is blocked from signing in and joining desks.'
+                        : 'Account is currently active with standard access.'}
+                    </p>
+                  </div>
+                </div>
+
+                {isUserAccountDeactivated(activeSelectedUser) ? (
+                  <button
+                    type="button"
+                    disabled={savingGovernance}
+                    onClick={() => handleToggleAccountActivation(activeSelectedUser, 'active')}
+                    className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Unlock className="w-3.5 h-3.5" />
+                    <span>{savingGovernance ? 'Updating...' : 'Reactivate Account'}</span>
+                  </button>
+                ) : !confirmDeactivateOpen ? (
+                  <button
+                    type="button"
+                    disabled={savingGovernance}
+                    onClick={() => setConfirmDeactivateOpen(true)}
+                    className="w-full py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Deactivate Account</span>
+                  </button>
+                ) : (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 space-y-2 text-xs">
+                    <p className="font-bold text-rose-800">
+                      Deactivating blocks login and active sessions for this user. Confirm?
+                    </p>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        disabled={savingGovernance}
+                        onClick={() => setConfirmDeactivateOpen(false)}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 font-bold cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingGovernance}
+                        onClick={() => handleToggleAccountActivation(activeSelectedUser, 'deactivated')}
+                        className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {savingGovernance ? 'Deactivating...' : 'Confirm Deactivate'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Administrative Restrictions */}
+              <div className="rounded-2xl border border-slate-200 p-4 space-y-3 text-xs">
+                <div>
+                  <h5 className="font-extrabold text-[#14264B] uppercase tracking-wider">
+                    Administrative Restrictions
+                  </h5>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Apply targeted restrictions while keeping the user&apos;s workspace readable.
+                  </p>
+                </div>
+
+                <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={deskJoinRestrictedInput}
+                    onChange={e => setDeskJoinRestrictedInput(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-300 text-[#2563EB] focus:ring-[#2563EB]"
+                  />
+                  <div>
+                    <span className="font-bold text-[#14264B] block">Restrict Desk Joining</span>
+                    <span className="text-[11px] text-slate-500">
+                      Blocks joining open desks or submitting new desk membership requests.
+                    </span>
+                  </div>
+                </label>
+
+                <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={messagingRestrictedInput}
+                    onChange={e => setMessagingRestrictedInput(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-300 text-[#2563EB] focus:ring-[#2563EB]"
+                  />
+                  <div>
+                    <span className="font-bold text-[#14264B] block">Restrict Campus Messaging</span>
+                    <span className="text-[11px] text-slate-500">
+                      Disables posting new messages in campus chat channels.
+                    </span>
+                  </div>
+                </label>
+
+                <div className="space-y-1">
+                  <label htmlFor="restriction-reason" className="font-bold text-slate-700 block">
+                    Restriction Reason (Optional)
+                  </label>
+                  <input
+                    id="restriction-reason"
+                    type="text"
+                    value={restrictionReasonInput}
+                    onChange={e => setRestrictionReasonInput(e.target.value)}
+                    placeholder="e.g. Pending departmental clearance"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={savingGovernance}
+                  onClick={() => handleSaveRestrictions(activeSelectedUser)}
+                  className="w-full py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {savingGovernance ? 'Saving...' : 'Save Restrictions'}
+                </button>
+              </div>
             </div>
 
             <div className="mt-auto pt-4 border-t border-slate-100">
               <button
                 type="button"
+                disabled={savingGovernance}
                 onClick={() => setDrawerOpen(false)}
                 className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#14264B] text-xs font-bold cursor-pointer"
               >

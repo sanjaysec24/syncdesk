@@ -25,8 +25,12 @@ const resolveClaimsTier = (claims: Record<string, any>): AdminTier | null => {
   return null;
 };
 
+const isRevokedInRegistry = (data?: Record<string, any>): boolean => {
+  return Boolean(data && (data.active === false || data.isDeleted === true));
+};
+
 const resolveRegistryTier = (data?: Record<string, any>): AdminTier | null => {
-  if (!data || data.active === false) return null;
+  if (!data || isRevokedInRegistry(data)) return null;
   if (data.tier === 'super_admin' || data.role === 'super_admin' || data.superAdmin === true) {
     return 'super_admin';
   }
@@ -110,6 +114,11 @@ export const adminAuthService = {
       }
     }
 
+    if (isRevokedInRegistry(registryData)) {
+      await signOut(auth).catch(() => {});
+      throw new Error('Your administrator account has been deactivated by a Super Admin.');
+    }
+
     const effectiveTier: AdminTier | null =
       claimsTier === 'super_admin' || registryTier === 'super_admin'
         ? 'super_admin'
@@ -146,6 +155,11 @@ export const adminAuthService = {
       if (!claimsTier && err?.code !== 'permission-denied') {
         throw err;
       }
+    }
+
+    if (isRevokedInRegistry(registryData)) {
+      await signOut(auth).catch(() => {});
+      return null;
     }
 
     const effectiveTier: AdminTier | null =

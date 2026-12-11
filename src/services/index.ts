@@ -18,3 +18,4 @@ export { adminAuthService } from './adminAuthService';
 export { presenceService } from './presenceService';
 export { adminDashboardService } from './adminDashboardService';
 export { profileMediaService } from './profileMediaService';
+export { cloudinaryService } from './cloudinaryService';

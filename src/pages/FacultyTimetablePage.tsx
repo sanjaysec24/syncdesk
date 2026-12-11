@@ -64,7 +64,13 @@ export const FacultyTimetablePage: React.FC = () => {
   const [loadError, setLoadError] = useState<string>('');
   const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const hydratedRef = useRef<boolean>(false);
+  const finalizedRef = useRef<boolean>(false);
   const lastSavedSnapshotRef = useRef<string>('');
+  const latestStateRef = useRef<{ weeklyOffDays: DayOfWeek[]; classes: FacultyClassEntry[] }>({
+    weeklyOffDays,
+    classes
+  });
+  latestStateRef.current = { weeklyOffDays, classes };
 
   // Add New Class Form State
   const [subCode, setSubCode] = useState('');
@@ -156,13 +162,14 @@ export const FacultyTimetablePage: React.FC = () => {
 
   // Automatic debounced draft checkpoint to Firestore whenever draft classes or off days change
   useEffect(() => {
-    if (!hydratedRef.current || loadingInitial || isLocked) return;
+    if (!hydratedRef.current || loadingInitial || isLocked || finalizedRef.current) return;
     if (!facultyUid || auth.currentUser?.uid !== facultyUid) return;
 
     const currentSnapshot = serializeTimetableState(weeklyOffDays, classes);
     if (currentSnapshot === lastSavedSnapshotRef.current) return;
 
     const timer = window.setTimeout(async () => {
+      if (finalizedRef.current) return;
       setAutoSaveState('saving');
       try {
         const saved = await facultyTimetableService.saveFacultyTimetable(
@@ -187,7 +194,28 @@ export const FacultyTimetablePage: React.FC = () => {
     }, 650);
 
     return () => window.clearTimeout(timer);
-  }, [weeklyOffDays, classes, loadingInitial, isLocked, facultyUid]);
+  }, [weeklyOffDays, classes, loadingInitial, isLocked, facultyUid, updateUserProfile]);
+
+  // Flush pending draft on pagehide/unmount so exiting quickly preserves faculty timetable draft
+  useEffect(() => {
+    const flushPendingDraft = () => {
+      if (!hydratedRef.current || isLocked || finalizedRef.current) return;
+      if (!facultyUid || auth.currentUser?.uid !== facultyUid) return;
+      const latest = latestStateRef.current;
+      const snapshot = serializeTimetableState(latest.weeklyOffDays, latest.classes);
+      if (snapshot === lastSavedSnapshotRef.current) return;
+      lastSavedSnapshotRef.current = snapshot;
+      facultyTimetableService
+        .saveFacultyTimetable(facultyUid, latest.weeklyOffDays, latest.classes, 'DRAFT')
+        .catch(() => {});
+    };
+
+    window.addEventListener('pagehide', flushPendingDraft);
+    return () => {
+      window.removeEventListener('pagehide', flushPendingDraft);
+      flushPendingDraft();
+    };
+  }, [facultyUid, isLocked]);
 
   // Dynamic Summary Calculations
   const activeDaysCount = Math.max(0, DAYS_OF_WEEK.length - weeklyOffDays.length);
@@ -548,6 +576,7 @@ export const FacultyTimetablePage: React.FC = () => {
       return;
     }
 
+    finalizedRef.current = true;
     setFinalizing(true);
     try {
       const saved = await facultyTimetableService.saveFacultyTimetable(
@@ -571,6 +600,7 @@ export const FacultyTimetablePage: React.FC = () => {
       setStatusMessage('Faculty timetable finalized and saved! Proceeding to Available Desks...');
       navigate('/faculty/desks', { replace: true });
     } catch (err: any) {
+      finalizedRef.current = false;
       setPageError(err?.message || 'Failed to finalize timetable. Your changes were not marked finalized.');
     } finally {
       setFinalizing(false);
@@ -599,19 +629,21 @@ export const FacultyTimetablePage: React.FC = () => {
 
       {/* Main Container */}
       <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5 relative z-10">
-        <BackButton
-          fallbackPath={isOnboarded || isLocked ? '/faculty' : '/profile/complete'}
-          onBeforeNavigate={() => {
-            if (editingEntry) {
-              setEditingEntry(null);
-              return true;
-            }
-            if (showReviewModal) {
-              setShowReviewModal(false);
-              return true;
-            }
-          }}
-        />
+        {(isOnboarded || isLocked) && (
+          <BackButton
+            fallbackPath="/faculty"
+            onBeforeNavigate={() => {
+              if (editingEntry) {
+                setEditingEntry(null);
+                return true;
+              }
+              if (showReviewModal) {
+                setShowReviewModal(false);
+                return true;
+              }
+            }}
+          />
+        )}
 
         {/* Page Title & Action Card */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-100">

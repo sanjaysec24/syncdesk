@@ -118,6 +118,64 @@ export interface ProfileCompletionFormInput {
   existingUser?: Partial<User>;
 }
 
+export function buildProfileDraftPayload(input: ProfileCompletionFormInput): Partial<User> {
+  const cleanPhone = input.phone.trim();
+  const cleanWhatsapp = resolveWhatsappValue(input.whatsappNumber, input.phone, input.sameAsPhone);
+  const cleanLinkedin = input.linkedinUrl.trim();
+  const cleanGithubUrl = buildGithubProfileUrl(input.githubUsername);
+  const cleanBio = input.bio.trim();
+
+  const payload: Partial<User> = {};
+
+  if (cleanPhone && isValidPhoneNumber(cleanPhone)) {
+    payload.phone = cleanPhone;
+  }
+  if (cleanWhatsapp && isValidPhoneNumber(cleanWhatsapp)) {
+    payload.whatsappNumber = cleanWhatsapp;
+  }
+  if (cleanLinkedin && isValidLinkedinProfileUrl(cleanLinkedin)) {
+    payload.linkedinUrl = cleanLinkedin;
+  }
+  if (cleanGithubUrl && isValidGithubUsername(input.githubUsername)) {
+    payload.githubUrl = cleanGithubUrl;
+  }
+  if (cleanBio && cleanBio.length <= MAX_BIO_LENGTH) {
+    payload.bio = cleanBio;
+  }
+
+  if (input.role === 'student') {
+    if (input.skills.length > 0) {
+      payload.skills = input.skills.slice(0, MAX_PROFILE_TAGS);
+    }
+    if (input.interests.length > 0) {
+      payload.interests = input.interests.slice(0, MAX_PROFILE_TAGS);
+    }
+  } else if (input.role === 'faculty') {
+    if (input.areasOfExpertise.length > 0) {
+      payload.areasOfExpertise = input.areasOfExpertise.slice(0, MAX_PROFILE_TAGS);
+    }
+    if (input.interests.length > 0) {
+      payload.interests = input.interests.slice(0, MAX_PROFILE_TAGS);
+    }
+  }
+
+  // Only persist onboarding checkpoint fields if there is valid draft data to save
+  if (Object.keys(payload).length === 0) {
+    return {};
+  }
+
+  const alreadyProfileCompleted = input.existingUser?.profileCompleted === true;
+  if (!alreadyProfileCompleted) {
+    payload.profileCompleted = false;
+    payload.onboardingStep = 'profile_completion';
+    if (input.role === 'faculty') {
+      payload.currentOnboardingStep = 'PROFILE_COMPLETE';
+    }
+  }
+
+  return payload;
+}
+
 export function buildProfileCompletionPayload(input: ProfileCompletionFormInput): Partial<User> {
   const cleanPhone = input.phone.trim();
   const cleanWhatsapp = resolveWhatsappValue(input.whatsappNumber, input.phone, input.sameAsPhone);
@@ -145,6 +203,10 @@ export function buildProfileCompletionPayload(input: ProfileCompletionFormInput)
     payload.bio = cleanBio;
   }
 
+  if (input.emailVerified === true) {
+    payload.emailVerified = true;
+  }
+
   if (input.role === 'student') {
     if (input.skills.length > 0) {
       payload.skills = input.skills.slice(0, MAX_PROFILE_TAGS);
@@ -152,7 +214,10 @@ export function buildProfileCompletionPayload(input: ProfileCompletionFormInput)
     if (input.interests.length > 0) {
       payload.interests = input.interests.slice(0, MAX_PROFILE_TAGS);
     }
-    payload.onboardingStep = input.existingUser?.timetableCompleted ? 'completed' : 'timetable_setup';
+    payload.onboardingStep =
+      input.existingUser?.onboardingCompleted || input.existingUser?.timetableCompleted
+        ? 'completed'
+        : 'timetable_setup';
   } else if (input.role === 'faculty') {
     if (input.areasOfExpertise.length > 0) {
       payload.areasOfExpertise = input.areasOfExpertise.slice(0, MAX_PROFILE_TAGS);
@@ -167,7 +232,6 @@ export function buildProfileCompletionPayload(input: ProfileCompletionFormInput)
         ? 'AVAILABLE_DESKS'
         : 'TIMETABLE';
 
-    payload.emailVerified = input.emailVerified ?? input.existingUser?.emailVerified ?? true;
     payload.currentOnboardingStep = nextStep;
     payload.onboardingStep =
       nextStep === 'DASHBOARD'
