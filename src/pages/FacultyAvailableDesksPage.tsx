@@ -98,7 +98,8 @@ export const FacultyAvailableDesksPage: React.FC = () => {
         deskJoined: true,
         joinedDeskIds: nextJoinedIds,
         pendingDeskRequestIds: nextPendingIds,
-        currentOnboardingStep: 'AVAILABLE_DESKS'
+        currentOnboardingStep: 'AVAILABLE_DESKS',
+        onboardingStep: 'desk_discovery'
       });
 
       setJoinedIds(nextJoinedIds);
@@ -139,7 +140,8 @@ export const FacultyAvailableDesksPage: React.FC = () => {
       const nextPendingIds = Array.from(new Set([...pendingIds, desk.id]));
       await updateUserProfile({
         pendingDeskRequestIds: nextPendingIds,
-        currentOnboardingStep: 'AVAILABLE_DESKS'
+        currentOnboardingStep: 'AVAILABLE_DESKS',
+        onboardingStep: 'desk_discovery'
       });
 
       setPendingIds(nextPendingIds);
@@ -163,6 +165,7 @@ export const FacultyAvailableDesksPage: React.FC = () => {
         deskDiscoveryCompleted: true,
         onboardingCompleted: true,
         currentOnboardingStep: 'DASHBOARD',
+        onboardingStep: 'completed',
         joinedDeskIds: joinedIds,
         pendingDeskRequestIds: pendingIds
       });
@@ -182,7 +185,8 @@ export const FacultyAvailableDesksPage: React.FC = () => {
         deskDiscoverySkipped: true,
         deskDiscoveryCompleted: true,
         onboardingCompleted: true,
-        currentOnboardingStep: 'DASHBOARD'
+        currentOnboardingStep: 'DASHBOARD',
+        onboardingStep: 'completed'
       });
       navigate('/faculty', { replace: true });
     } catch (err: any) {

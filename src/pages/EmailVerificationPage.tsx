@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { auth } from '../lib/firebase';
 import { sendEmailVerification } from 'firebase/auth';
-import { facultyOnboardingService } from '../services';
+import { onboardingService } from '../services';
 import { AuthBrandingHeader } from '../components/branding/AuthBrandingHeader';
 import { PureBlissBackground } from '../components/welcome/PureBlissBackground';
 import { BackButton } from '../components/common/BackButton';
@@ -17,24 +17,30 @@ export const EmailVerificationPage: React.FC = () => {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  // If an already-verified Faculty user lands on /verify-email (e.g. refresh or back), persist & advance
+  // If an already-verified Student or Faculty user lands on /verify-email, persist & advance to their next step
   useEffect(() => {
     let active = true;
     const checkInitial = async () => {
       const fbUser = auth.currentUser;
-      if (!fbUser || currentUser.role !== 'faculty') return;
-      if (fbUser.emailVerified) {
-        try {
-          const resolved = await facultyOnboardingService.syncAndResolveFacultyState(fbUser.uid, {
+      if (!fbUser || (currentUser.role !== 'faculty' && currentUser.role !== 'student')) return;
+
+      try {
+        if (!fbUser.emailVerified) {
+          await fbUser.reload().catch(() => {});
+        }
+        if (fbUser.emailVerified) {
+          await fbUser.getIdToken(true);
+          const resolved = await onboardingService.syncAndResolveUserOnboarding(fbUser.uid, {
             ...currentUser,
             emailVerified: true
           });
-          if (active && resolved.route !== '/verify-email') {
+          await refreshCurrentUser().catch(() => null);
+          if (active && resolved.step !== 'email_verification') {
             navigate(resolved.route, { replace: true });
           }
-        } catch (err) {
-          console.warn('Auto verification sync warning:', err);
         }
+      } catch (err) {
+        console.warn('Auto verification sync warning:', err);
       }
     };
     checkInitial();
@@ -61,24 +67,37 @@ export const EmailVerificationPage: React.FC = () => {
       }
       await fbUser.getIdToken(true);
 
-      if (currentUser.role === 'faculty') {
-        await updateUserProfile({
+      const isFaculty = currentUser.role === 'faculty';
+      const nextCanonicalStep = currentUser.profileCompleted
+        ? currentUser.timetableCompleted
+          ? isFaculty && !currentUser.onboardingCompleted
+            ? 'desk_discovery'
+            : 'completed'
+          : 'timetable_setup'
+        : 'profile_completion';
+
+      await updateUserProfile(
+        {
           emailVerified: true,
-          currentOnboardingStep: currentUser.profileCompleted ? currentUser.currentOnboardingStep : 'PROFILE_COMPLETE'
-        });
-        await refreshCurrentUser();
-        const resolved = await facultyOnboardingService.syncAndResolveFacultyState(fbUser.uid, {
-          ...currentUser,
-          emailVerified: true
-        });
-        setMessage('Email verified and saved! Continuing your onboarding...');
-        navigate(resolved.route, { replace: true });
-      } else {
-        setMessage('Email verified successfully! Redirecting...');
-        setTimeout(() => {
-          navigate('/profile/complete');
-        }, 1200);
-      }
+          onboardingStep: nextCanonicalStep,
+          ...(isFaculty
+            ? {
+                currentOnboardingStep: currentUser.profileCompleted
+                  ? currentUser.currentOnboardingStep
+                  : 'PROFILE_COMPLETE'
+              }
+            : {})
+        },
+        { throwOnError: true, preserveProfileCompleted: true }
+      );
+
+      const resolved = await onboardingService.syncAndResolveUserOnboarding(fbUser.uid, {
+        ...currentUser,
+        emailVerified: true
+      });
+      await refreshCurrentUser().catch(() => null);
+      setMessage('Email verified and saved! Continuing your onboarding...');
+      navigate(resolved.route, { replace: true });
     } catch (err: any) {
       setError(err.message || 'Failed to save verification status. Please try again.');
     } finally {

@@ -175,7 +175,8 @@ export const FacultyTimetablePage: React.FC = () => {
           timetableStatus: 'DRAFT',
           weeklyOffDays: saved.weeklyOffDays,
           facultyTimetableClasses: saved.facultyClasses,
-          currentOnboardingStep: 'TIMETABLE'
+          currentOnboardingStep: 'TIMETABLE',
+          onboardingStep: 'timetable_setup'
         });
         lastSavedSnapshotRef.current = serializeTimetableState(saved.weeklyOffDays, saved.facultyClasses);
         setAutoSaveState('saved');
@@ -524,7 +525,8 @@ export const FacultyTimetablePage: React.FC = () => {
         timetableStatus: 'DRAFT',
         weeklyOffDays: saved.weeklyOffDays,
         facultyTimetableClasses: saved.facultyClasses,
-        currentOnboardingStep: 'TIMETABLE'
+        currentOnboardingStep: 'TIMETABLE',
+        onboardingStep: 'timetable_setup'
       });
       lastSavedSnapshotRef.current = serializeTimetableState(saved.weeklyOffDays, saved.facultyClasses);
       setAutoSaveState('saved');
@@ -558,7 +560,8 @@ export const FacultyTimetablePage: React.FC = () => {
         timetableSubmitted: true,
         timetableCompleted: true,
         timetableStatus: 'FINALIZED',
-        currentOnboardingStep: 'AVAILABLE_DESKS',
+        currentOnboardingStep: currentUser.onboardingCompleted ? 'DASHBOARD' : 'AVAILABLE_DESKS',
+        onboardingStep: currentUser.onboardingCompleted ? 'completed' : 'desk_discovery',
         weeklyOffDays: saved.weeklyOffDays,
         facultyTimetableClasses: saved.facultyClasses
       });

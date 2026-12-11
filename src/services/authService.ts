@@ -11,6 +11,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { User, Role } from '../types';
 import { facultyOnboardingService } from './facultyOnboardingService';
+import { onboardingService } from './onboardingService';
 import { adminAuthService } from './adminAuthService';
 
 export const authService = {
@@ -53,83 +54,67 @@ export const authService = {
       return verifiedAdmin.user;
     }
 
-    const resolvedRole = expectedRole || userRole;
+    const resolvedRole: Role = expectedRole || userRole || 'student';
 
+    let userData: User | null = null;
     try {
       const userDoc = await getDoc(doc(db, 'users', cred.user.uid));
       if (userDoc.exists()) {
-        const userData = userDoc.data() as User;
-        if (expectedRole && userData.role !== expectedRole) {
-          await signOut(auth).catch(() => {});
-          throw new Error(`Access denied. This portal is for ${expectedRole}s only.`);
-        }
-
-        if (userData.role === 'faculty') {
-          const resolved = await facultyOnboardingService.syncAndResolveFacultyState(cred.user.uid, {
-            ...userData,
-            emailVerified: cred.user.emailVerified
-          });
-          return resolved.user;
-        }
-
-        return userData;
+        userData = userDoc.data() as User;
       }
     } catch (err: any) {
-      if (err.message && (err.message.includes('Access denied') || err.message.includes('role mismatch'))) {
-        throw err;
-      }
-      if (resolvedRole === 'faculty') {
-        throw new Error(err?.message || 'Unable to load your Faculty account state. Please try again.');
-      }
-      console.warn('Profile read warning:', err);
+      throw new Error(err?.message || 'Unable to load your account profile. Please check your connection and try again.');
     }
 
-    if (resolvedRole === 'faculty') {
-      const initialFacultyUser: User = {
-        id: cred.user.uid,
-        name: email.split('@')[0],
-        email,
-        role: 'faculty',
-        department: 'Computer Science & Engineering',
-        avatar: '',
-        status: 'free',
-        currentLocation: 'AICTE Idea Lab',
-        emailVerified: cred.user.emailVerified,
-        timetableSubmitted: false,
-        profileCompleted: false,
-        timetableCompleted: false,
-        deskJoined: false,
-        deskDiscoverySkipped: false,
-        deskDiscoveryCompleted: false,
-        onboardingCompleted: false,
-        pendingDeskRequestIds: [],
-        currentOnboardingStep: cred.user.emailVerified ? 'PROFILE_COMPLETE' : 'VERIFY_EMAIL',
-        ...(!cleanUsername.includes('@') ? { employeeId: username.trim() } : {}),
-        updatedAt: new Date().toISOString()
-      };
+    if (userData) {
+      if (expectedRole && userData.role !== expectedRole) {
+        await signOut(auth).catch(() => {});
+        throw new Error(`Access denied. This portal is for ${expectedRole}s only.`);
+      }
 
-      await setDoc(
-        doc(db, 'users', cred.user.uid),
-        facultyOnboardingService.stripUndefinedFields(initialFacultyUser),
-        { merge: true }
-      );
-      const resolved = await facultyOnboardingService.syncAndResolveFacultyState(cred.user.uid, initialFacultyUser);
+      const resolved = await onboardingService.syncAndResolveUserOnboarding(cred.user.uid, userData);
       return resolved.user;
     }
 
-    const defaultUser: User = {
+    // Recover missing /users/{uid} record safely without bypassing onboarding
+    const now = new Date().toISOString();
+    const recoveredUser: User = {
       id: cred.user.uid,
       name: email.split('@')[0],
       email,
-      role: expectedRole === 'faculty' ? 'faculty' : 'student',
-      department: 'Computer Science & Engineering',
+      role: resolvedRole === 'faculty' ? 'faculty' : 'student',
+      department: '',
       avatar: '',
       status: 'free',
       currentLocation: 'AICTE Idea Lab',
+      emailVerified: cred.user.emailVerified,
       timetableSubmitted: false,
-      profileCompleted: true
+      profileCompleted: false,
+      timetableCompleted: false,
+      onboardingCompleted: false,
+      onboardingStep: cred.user.emailVerified ? 'profile_completion' : 'email_verification',
+      ...(resolvedRole === 'faculty'
+        ? {
+            deskJoined: false,
+            deskDiscoverySkipped: false,
+            deskDiscoveryCompleted: false,
+            pendingDeskRequestIds: [],
+            currentOnboardingStep: cred.user.emailVerified ? 'PROFILE_COMPLETE' : 'VERIFY_EMAIL',
+            ...(!cleanUsername.includes('@') ? { employeeId: username.trim() } : {})
+          }
+        : {
+            ...(!cleanUsername.includes('@') ? { regNumber: username.trim() } : {})
+          }),
+      updatedAt: now
     };
-    return defaultUser;
+
+    await setDoc(
+      doc(db, 'users', cred.user.uid),
+      facultyOnboardingService.stripUndefinedFields(recoveredUser),
+      { merge: true }
+    );
+    const resolved = await onboardingService.syncAndResolveUserOnboarding(cred.user.uid, recoveredUser);
+    return resolved.user;
   },
 
   async registerUser(username: string, email: string, pass: string, userData: Partial<User>): Promise<User> {
@@ -173,19 +158,20 @@ export const authService = {
       status: 'free',
       currentLocation: 'AICTE Idea Lab',
       emailVerified: false,
-      timetableSubmitted: false,
       profileCompleted: false,
+      timetableSubmitted: false,
+      timetableCompleted: false,
+      onboardingCompleted: false,
+      onboardingStep: 'email_verification',
+      updatedAt: now,
       ...(role === 'faculty'
         ? {
-            timetableCompleted: false,
             deskJoined: false,
             deskDiscoverySkipped: false,
             deskDiscoveryCompleted: false,
-            onboardingCompleted: false,
             pendingDeskRequestIds: [],
             currentOnboardingStep: 'VERIFY_EMAIL' as const,
-            employeeId: username.trim(),
-            updatedAt: now
+            employeeId: username.trim()
           }
         : role === 'student'
         ? { regNumber: username.trim() }
@@ -209,9 +195,7 @@ export const authService = {
       await setDoc(doc(db, 'users', cred.user.uid), newUser);
     } catch (err: any) {
       console.warn('[Firestore Diagnostic] save user profile failed:', err);
-      if (role === 'faculty') {
-        throw new Error('Failed to save your faculty onboarding record. Please try again.');
-      }
+      throw new Error('Failed to save your account onboarding record. Please try again.');
     }
 
     return newUser;

@@ -10,6 +10,7 @@ import { NavigationHistoryProvider } from './context/NavigationHistoryContext';
 import { FacultyOnboardingStep, Role } from './types';
 import { auth } from './lib/firebase';
 import { resolveFacultyOnboardingStep, getRouteForFacultyStep } from './services';
+import { resolveOnboardingStep, getRouteForOnboardingStep } from './utils/onboardingProgress';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 
 import { WelcomePage } from './pages/WelcomePage';
@@ -107,7 +108,8 @@ const RequireAdmin: React.FC<{ children: React.ReactNode }> = ({ children }) => 
   if (!isAuthenticated || !auth.currentUser) return <Navigate to="/login/admin" replace />;
   if (authProfileError) return <AuthProfileErrorFallback />;
   if (currentUser.role !== 'admin' || !verifiedAdminTier) {
-    return <Navigate to={currentUser.role === 'faculty' ? '/faculty' : '/student/dashboard'} replace />;
+    const step = resolveOnboardingStep(currentUser, Boolean(auth.currentUser?.emailVerified));
+    return <Navigate to={getRouteForOnboardingStep(currentUser.role, step)} replace />;
   }
   return <>{children}</>;
 };
@@ -122,21 +124,63 @@ const RequireSuperAdmin: React.FC<{ children: React.ReactNode }> = ({ children }
   );
 };
 
+const PublicAuthRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { currentUser, isAuthenticated, loadingAuth, authProfileError, verifiedAdminTier } = useApp();
+
+  if (loadingAuth) return <AuthLoadingFallback />;
+  if (isAuthenticated && auth.currentUser && !authProfileError && currentUser.id) {
+    if (currentUser.role === 'admin' && verifiedAdminTier) {
+      return <Navigate to="/admin/dashboard" replace />;
+    }
+    const step = resolveOnboardingStep(currentUser, Boolean(auth.currentUser?.emailVerified));
+    return <Navigate to={getRouteForOnboardingStep(currentUser.role, step)} replace />;
+  }
+
+  return <>{children}</>;
+};
+
 const RequireVerificationRoute: React.FC = () => {
-  const { currentUser, isAuthenticated, loadingAuth, authProfileError } = useApp();
+  const { currentUser, isAuthenticated, loadingAuth, authProfileError, verifiedAdminTier } = useApp();
 
   if (loadingAuth) return <AuthLoadingFallback />;
   if (!isAuthenticated || !auth.currentUser) return <Navigate to="/" replace />;
   if (authProfileError) return <AuthProfileErrorFallback />;
+  if (!currentUser.id) return <AuthLoadingFallback />;
+  if (currentUser.role === 'admin' && verifiedAdminTier) {
+    return <Navigate to="/admin/dashboard" replace />;
+  }
 
-  if (currentUser.role === 'faculty') {
-    const requiredStep = resolveFacultyOnboardingStep(currentUser, Boolean(auth.currentUser?.emailVerified));
-    if (requiredStep !== 'VERIFY_EMAIL') {
-      return <Navigate to={getRouteForFacultyStep(requiredStep)} replace />;
-    }
+  const requiredStep = resolveOnboardingStep(currentUser, Boolean(auth.currentUser?.emailVerified));
+  if (requiredStep !== 'email_verification') {
+    return <Navigate to={getRouteForOnboardingStep(currentUser.role, requiredStep)} replace />;
   }
 
   return <EmailVerificationPage />;
+};
+
+const RequireStudentTimetable: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { currentUser, isAuthenticated, loadingAuth, authProfileError, verifiedAdminTier } = useApp();
+
+  if (loadingAuth) return <AuthLoadingFallback />;
+  if (!isAuthenticated || !auth.currentUser) return <Navigate to="/login/student" replace />;
+  if (authProfileError) return <AuthProfileErrorFallback />;
+  if (!currentUser.id) return <AuthLoadingFallback />;
+  if (currentUser.role === 'admin' && verifiedAdminTier) {
+    return <Navigate to="/admin/dashboard" replace />;
+  }
+
+  const requiredStep = resolveOnboardingStep(currentUser, Boolean(auth.currentUser?.emailVerified));
+  if (currentUser.role !== 'student') {
+    return <Navigate to={getRouteForOnboardingStep(currentUser.role, requiredStep)} replace />;
+  }
+  if (requiredStep === 'email_verification') {
+    return <Navigate to="/verify-email" replace />;
+  }
+  if (requiredStep === 'profile_completion') {
+    return <Navigate to="/profile/complete" replace />;
+  }
+
+  return <>{children}</>;
 };
 
 const RequireFaculty: React.FC<{ targetStep: FacultyOnboardingStep; children: React.ReactNode }> = ({
@@ -148,13 +192,13 @@ const RequireFaculty: React.FC<{ targetStep: FacultyOnboardingStep; children: Re
   if (loadingAuth) return <AuthLoadingFallback />;
   if (!isAuthenticated || !auth.currentUser) return <Navigate to="/login/faculty" replace />;
   if (authProfileError) return <AuthProfileErrorFallback />;
+  if (!currentUser.id) return <AuthLoadingFallback />;
   if (currentUser.role !== 'faculty') {
-    return (
-      <Navigate
-        to={currentUser.role === 'admin' && verifiedAdminTier ? '/admin/dashboard' : '/student/dashboard'}
-        replace
-      />
-    );
+    if (currentUser.role === 'admin' && verifiedAdminTier) {
+      return <Navigate to="/admin/dashboard" replace />;
+    }
+    const studentStep = resolveOnboardingStep(currentUser, Boolean(auth.currentUser?.emailVerified));
+    return <Navigate to={getRouteForOnboardingStep(currentUser.role, studentStep)} replace />;
   }
 
   const requiredStep = resolveFacultyOnboardingStep(currentUser, Boolean(auth.currentUser?.emailVerified));
@@ -193,22 +237,23 @@ const RequireRole: React.FC<{
     return <Navigate to="/" replace />;
   }
   if (authProfileError) return <AuthProfileErrorFallback />;
+  if (!currentUser.id) return <AuthLoadingFallback />;
   if (currentUser.role === 'admin' && verifiedAdminTier) {
     return <Navigate to="/admin/dashboard" replace />;
   }
+
+  const requiredStep = resolveOnboardingStep(currentUser, Boolean(auth.currentUser?.emailVerified));
+
   if (!allowedRoles.includes(currentUser.role)) {
-    return <Navigate to={currentUser.role === 'faculty' ? '/faculty' : '/student/dashboard'} replace />;
+    return <Navigate to={getRouteForOnboardingStep(currentUser.role, requiredStep)} replace />;
   }
 
-  if (currentUser.role === 'faculty') {
-    const requiredStep = resolveFacultyOnboardingStep(currentUser, Boolean(auth.currentUser?.emailVerified));
-    if (allowFacultyStep === 'PROFILE_COMPLETE') {
-      if (requiredStep === 'VERIFY_EMAIL') {
-        return <Navigate to="/verify-email" replace />;
-      }
-    } else if (requiredStep !== 'DASHBOARD') {
-      return <Navigate to={getRouteForFacultyStep(requiredStep)} replace />;
+  if (allowFacultyStep === 'PROFILE_COMPLETE') {
+    if (requiredStep === 'email_verification') {
+      return <Navigate to="/verify-email" replace />;
     }
+  } else if (requiredStep !== 'completed') {
+    return <Navigate to={getRouteForOnboardingStep(currentUser.role, requiredStep)} replace />;
   }
 
   return <>{children}</>;
@@ -222,13 +267,13 @@ export default function App() {
           <Routes>
           <Route path="/" element={<WelcomePage />} />
           <Route path="/welcome" element={<WelcomePage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/login/student" element={<StudentLoginPage />} />
-          <Route path="/login/faculty" element={<FacultyLoginPage />} />
+          <Route path="/login" element={<PublicAuthRoute><LoginPage /></PublicAuthRoute>} />
+          <Route path="/login/student" element={<PublicAuthRoute><StudentLoginPage /></PublicAuthRoute>} />
+          <Route path="/login/faculty" element={<PublicAuthRoute><FacultyLoginPage /></PublicAuthRoute>} />
           <Route path="/login/admin" element={<AdminLoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/register/student" element={<StudentRegisterPage />} />
-          <Route path="/register/faculty" element={<FacultyRegisterPage />} />
+          <Route path="/register" element={<PublicAuthRoute><RegisterPage /></PublicAuthRoute>} />
+          <Route path="/register/student" element={<PublicAuthRoute><StudentRegisterPage /></PublicAuthRoute>} />
+          <Route path="/register/faculty" element={<PublicAuthRoute><FacultyRegisterPage /></PublicAuthRoute>} />
           <Route path="/verify-email" element={<RequireVerificationRoute />} />
           <Route
             path="/profile/complete"
@@ -238,7 +283,7 @@ export default function App() {
               </RequireRole>
             }
           />
-          <Route path="/student/timetable" element={<RequireRole allowedRoles={['student']}><SubmitTimetablePage /></RequireRole>} />
+          <Route path="/student/timetable" element={<RequireStudentTimetable><SubmitTimetablePage /></RequireStudentTimetable>} />
           <Route
             path="/faculty"
             element={
@@ -279,7 +324,7 @@ export default function App() {
               </RequireFaculty>
             }
           />
-          <Route path="/timetable/submit" element={<RequireRole allowedRoles={['student']}><SubmitTimetablePage /></RequireRole>} />
+          <Route path="/timetable/submit" element={<RequireStudentTimetable><SubmitTimetablePage /></RequireStudentTimetable>} />
           <Route path="/student/dashboard" element={<RequireRole allowedRoles={['student']}><StudentDashboardPage /></RequireRole>} />
           <Route path="/student/profile" element={<RequireRole allowedRoles={['student']}><ProfilePage expectedRole="student" /></RequireRole>} />
           <Route path="/workspace" element={<RequireRole allowedRoles={['student', 'faculty']}><WorkspacePage /></RequireRole>} />

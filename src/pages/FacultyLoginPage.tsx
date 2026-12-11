@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import { authService, facultyOnboardingService } from '../services';
+import { authService, onboardingService } from '../services';
 import { AuthBrandingHeader } from '../components/branding/AuthBrandingHeader';
 import { PureBlissBackground } from '../components/welcome/PureBlissBackground';
 import { BackButton } from '../components/common/BackButton';
@@ -35,7 +35,7 @@ export const FacultyLoginPage: React.FC = () => {
         return;
       }
 
-      const resolved = await facultyOnboardingService.syncAndResolveFacultyState(
+      const resolved = await onboardingService.syncAndResolveUserOnboarding(
         signedInUser.id,
         signedInUser
       );

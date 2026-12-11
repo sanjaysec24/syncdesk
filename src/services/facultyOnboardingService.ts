@@ -147,10 +147,24 @@ export const facultyOnboardingService = {
 
     const step = resolveFacultyOnboardingStep(mergedUser, firebaseEmailVerified, timetableRecord);
     const route = getRouteForFacultyStep(step);
+    const canonicalStep =
+      step === 'VERIFY_EMAIL'
+        ? 'email_verification'
+        : step === 'PROFILE_COMPLETE'
+        ? 'profile_completion'
+        : step === 'TIMETABLE'
+        ? 'timetable_setup'
+        : step === 'AVAILABLE_DESKS'
+        ? 'desk_discovery'
+        : 'completed';
 
     if (mergedUser.currentOnboardingStep !== step) {
       reconcilePatch.currentOnboardingStep = step;
       mergedUser.currentOnboardingStep = step;
+    }
+    if (mergedUser.onboardingStep !== canonicalStep) {
+      reconcilePatch.onboardingStep = canonicalStep;
+      mergedUser.onboardingStep = canonicalStep;
     }
     if (step === 'DASHBOARD' && mergedUser.onboardingCompleted !== true) {
       reconcilePatch.onboardingCompleted = true;
@@ -159,6 +173,9 @@ export const facultyOnboardingService = {
 
     if (Object.keys(reconcilePatch).length > 0 && activeUser?.uid === uid) {
       try {
+        if (reconcilePatch.emailVerified === true && activeUser.emailVerified) {
+          await activeUser.getIdToken(true);
+        }
         await setDoc(
           doc(db, 'users', uid),
           stripUndefinedFields({

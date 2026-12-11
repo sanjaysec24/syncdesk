@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { onboardingService } from '../services';
 import { AuthBrandingHeader } from '../components/branding/AuthBrandingHeader';
 import { PureBlissBackground } from '../components/welcome/PureBlissBackground';
 import { BackButton } from '../components/common/BackButton';
@@ -26,8 +27,16 @@ export const StudentLoginPage: React.FC = () => {
 
     setLoading(true);
     try {
-      await login(regNumber, password, 'student');
-      navigate('/student/dashboard');
+      const signedInUser = await login(regNumber, password, 'student');
+      if (!signedInUser) {
+        setError('Unable to sign in. Please try again.');
+        return;
+      }
+      const resolved = await onboardingService.syncAndResolveUserOnboarding(
+        signedInUser.id,
+        signedInUser
+      );
+      navigate(resolved.route, { replace: true });
     } catch (err: any) {
       setError(err.message || 'Invalid Registration Number or Password.');
     } finally {

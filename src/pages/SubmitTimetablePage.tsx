@@ -1,32 +1,54 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import {
+  AlertTriangle,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Lock,
+  Pencil,
+  Plus,
+  Trash2,
+  X
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { auth } from '../lib/firebase';
 import { timetableService } from '../services';
+import { hasNonFreeScheduleSlots } from '../utils/onboardingProgress';
+import {
+  buildStudentDayTimetable,
+  countFreeSlots,
+  countScheduledSlots,
+  DayPeriodsMap,
+  findAssignmentForSlot,
+  getSelectedDaysFromMap,
+  normalizeDayPeriods,
+  recoverAssignmentsFromDayTimetable,
+  removeIndividualSlotFromAssignments,
+  sortPeriodIds,
+  STUDENT_DAYS,
+  STUDENT_PERIODS,
+  StudentPeriodId,
+  StudentSubjectAssignment,
+  upsertSubjectAssignment
+} from '../utils/studentTimetable';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { BackButton } from '../components/common/BackButton';
-import { DayOfWeek, DayTimetable } from '../types';
-import {
-  Plus,
-  Trash2,
-  Save,
-  Lock,
-  CheckCircle2,
-  User,
-  Calendar,
-  ArrowRight,
-  AlertTriangle
-} from 'lucide-react';
+import { DayOfWeek } from '../types';
 
-interface ClassEntry {
-  id: string;
-  subCode: string;
-  subName: string;
-  facultyName: string;
-  days: DayOfWeek[];
-  slots: string[];
-}
+const serializeAssignments = (list: StudentSubjectAssignment[]) =>
+  JSON.stringify(
+    list.map(item => ({
+      subCode: item.subCode,
+      subName: item.subName,
+      facultyName: item.facultyName,
+      dayPeriods: item.dayPeriods
+    }))
+  );
 
 export const SubmitTimetablePage: React.FC = () => {
   const { currentUser, updateUserProfile } = useApp();
@@ -38,186 +60,312 @@ export const SubmitTimetablePage: React.FC = () => {
   const [subName, setSubName] = useState('');
   const [facultyName, setFacultyName] = useState(isFaculty ? currentUser.name : '');
   const [selectedDays, setSelectedDays] = useState<DayOfWeek[]>(['Monday']);
-  const [selectedSlots, setSelectedSlots] = useState<string[]>(['P1']);
+  const [dayPeriods, setDayPeriods] = useState<DayPeriodsMap>({ Monday: [] });
+  const [expandedDays, setExpandedDays] = useState<Partial<Record<DayOfWeek, boolean>>>({
+    Monday: true
+  });
+  const [editingId, setEditingId] = useState<string | null>(null);
 
-  const [classes, setClasses] = useState<ClassEntry[]>([]);
+  const [classes, setClasses] = useState<StudentSubjectAssignment[]>([]);
   const [loadingInitial, setLoadingInitial] = useState(true);
-  const [isLocked, setIsLocked] = useState(currentUser.timetableCompleted || false);
+  const [isLocked, setIsLocked] = useState(
+    Boolean(currentUser.timetableCompleted && currentUser.timetableStatus !== 'DRAFT')
+  );
   const [showReviewModal, setShowReviewModal] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [actionFeedback, setActionFeedback] = useState('');
   const [success, setSuccess] = useState(false);
 
-  const days: DayOfWeek[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const periods = [
-    { id: 'P1', name: 'P1', time: '08:00 AM – 09:30 AM' },
-    { id: 'P2', name: 'P2', time: '09:45 AM – 11:15 AM' },
-    { id: 'P3', name: 'P3', time: '01:15 PM – 02:45 PM' },
-    { id: 'P4', name: 'P4', time: '03:00 PM – 04:30 PM' }
-  ];
+  const hydratedRef = useRef(false);
+  const lastDraftSnapshotRef = useRef('');
 
   useEffect(() => {
     if (!currentUser.id) {
       setLoadingInitial(false);
       return;
     }
-    timetableService.getTimetable(currentUser.id).then(t => {
-      if (t) {
-        const recoveredClasses: ClassEntry[] = [];
-        days.forEach(d => {
-          const slots = t[d] || [];
-          slots.forEach(s => {
-            if (s.type !== 'free' && s.title && s.title !== 'Free Slot') {
-              const periodKey = `P${s.periodNumber}`;
-              const existing = recoveredClasses.find(c => c.subCode === (s.code || s.title) && c.subName === s.title);
-              if (existing) {
-                if (!existing.days.includes(d)) existing.days.push(d);
-                if (!existing.slots.includes(periodKey)) existing.slots.push(periodKey);
-              } else {
-                recoveredClasses.push({
-                  id: `cls-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                  subCode: s.code || s.title.slice(0, 7).toUpperCase(),
-                  subName: s.title,
-                  facultyName: s.facultyName || currentUser.name,
-                  days: [d],
-                  slots: [periodKey]
-                });
-              }
-            }
-          });
-        });
-        if (recoveredClasses.length > 0) {
-          setClasses(recoveredClasses);
+
+    let active = true;
+    timetableService
+      .getTimetableRecordStrict(currentUser.id)
+      .then(record => {
+        if (!active) return;
+
+        const recovered = recoverAssignmentsFromDayTimetable(
+          record?.schedule,
+          currentUser.name || 'Faculty'
+        );
+        if (recovered.length > 0) {
+          setClasses(recovered);
         }
-      }
-    }).catch(err => {
-      console.warn('Error fetching initial timetable:', err);
-    }).finally(() => {
-      setLoadingInitial(false);
-    });
-  }, [currentUser.id]);
+
+        const recordStatus =
+          typeof record?.status === 'string' ? record.status.toUpperCase() : undefined;
+        const finalized =
+          recordStatus === 'FINALIZED' ||
+          recordStatus === 'LOCKED' ||
+          Boolean(record && !recordStatus && hasNonFreeScheduleSlots(record.schedule));
+
+        setIsLocked(finalized);
+        lastDraftSnapshotRef.current = serializeAssignments(recovered);
+        hydratedRef.current = true;
+      })
+      .catch(err => {
+        console.warn('Error fetching initial timetable:', err);
+        if (active) {
+          setError(
+            'Unable to load your saved timetable from Firestore. Please check your connection and refresh.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingInitial(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [currentUser.id, currentUser.name]);
+
+  const resetComposer = () => {
+    setSubCode('');
+    setSubName('');
+    setFacultyName(isFaculty ? currentUser.name : '');
+    setSelectedDays(['Monday']);
+    setDayPeriods({ Monday: [] });
+    setExpandedDays({ Monday: true });
+    setEditingId(null);
+  };
 
   const handleDayToggle = (day: DayOfWeek) => {
-    if (selectedDays.includes(day)) {
-      if (selectedDays.length > 1) {
-        setSelectedDays(selectedDays.filter(d => d !== day));
-      }
-    } else {
-      setSelectedDays([...selectedDays, day]);
-    }
-  };
-
-  const handleSlotToggle = (slotId: string) => {
-    if (selectedSlots.includes(slotId)) {
-      if (selectedSlots.length > 1) {
-        setSelectedSlots(selectedSlots.filter(s => s !== slotId));
-      }
-    } else {
-      setSelectedSlots([...selectedSlots, slotId]);
-    }
-  };
-
-  const handleAddClass = (e: React.FormEvent) => {
-    e.preventDefault();
     if (isLocked) return;
     setError('');
+    setActionFeedback('');
 
-    if (!subCode.trim() || !subName.trim()) {
-      setError('Please provide Subject Code and Subject Name.');
+    if (selectedDays.includes(day)) {
+      const nextDays = selectedDays.filter(d => d !== day);
+      const nextMap: DayPeriodsMap = { ...dayPeriods };
+      delete nextMap[day];
+      setSelectedDays(nextDays);
+      setDayPeriods(nextMap);
+      setExpandedDays(prev => ({ ...prev, [day]: false }));
+    } else {
+      const nextDays = STUDENT_DAYS.filter(d => d === day || selectedDays.includes(d));
+      setSelectedDays(nextDays);
+      setDayPeriods(prev => ({ ...prev, [day]: prev[day] || [] }));
+      setExpandedDays(prev => ({ ...prev, [day]: true }));
+    }
+  };
+
+  const handleToggleDayExpand = (day: DayOfWeek) => {
+    setExpandedDays(prev => ({ ...prev, [day]: !prev[day] }));
+  };
+
+  const handleDayPeriodToggle = (day: DayOfWeek, periodId: StudentPeriodId) => {
+    if (isLocked) return;
+    setError('');
+    setActionFeedback('');
+
+    const currentForDay = dayPeriods[day] || [];
+    const isAlreadySelected = currentForDay.includes(periodId);
+
+    if (isAlreadySelected) {
+      setDayPeriods(prev => ({
+        ...prev,
+        [day]: currentForDay.filter(p => p !== periodId)
+      }));
       return;
     }
 
-    const newClass: ClassEntry = {
-      id: `cls-${Date.now()}`,
-      subCode: subCode.trim().toUpperCase(),
-      subName: subName.trim(),
-      facultyName: facultyName.trim() || currentUser.name,
-      days: selectedDays,
-      slots: selectedSlots
-    };
+    const conflict = findAssignmentForSlot(classes, day, periodId, editingId || undefined);
+    if (conflict) {
+      const periodMeta = STUDENT_PERIODS.find(p => p.id === periodId);
+      setError(
+        `Schedule conflict: ${day} ${periodId} (${periodMeta?.timeRange || ''}) is already occupied by ${conflict.subCode} (${conflict.subName}). Remove or edit that slot first.`
+      );
+      return;
+    }
 
-    setClasses([...classes, newClass]);
-    setSubCode('');
-    setSubName('');
+    setDayPeriods(prev => ({
+      ...prev,
+      [day]: sortPeriodIds([...currentForDay, periodId])
+    }));
+  };
+
+  const handleAddOrSaveSubject = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isLocked) return;
+    setError('');
+    setActionFeedback('');
+
+    const result = upsertSubjectAssignment({
+      assignments: classes,
+      subCode,
+      subName,
+      facultyName,
+      selectedDays,
+      dayPeriods,
+      editingId,
+      fallbackFacultyName: currentUser.name
+    });
+
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+
+    setClasses(result.assignments);
+    if (result.action === 'updated') {
+      setActionFeedback(`Updated ${subCode.trim().toUpperCase()} (${result.slotCount} slots).`);
+    } else if (result.action === 'merged') {
+      setActionFeedback(
+        `Added ${result.slotCount} new slot(s) to ${subCode.trim().toUpperCase()}.`
+      );
+    } else {
+      setActionFeedback(`Added ${subCode.trim().toUpperCase()} (${result.slotCount} slots).`);
+    }
+    resetComposer();
+  };
+
+  const handleStartEdit = (entry: StudentSubjectAssignment) => {
+    if (isLocked) return;
+    setError('');
+    setActionFeedback('');
+
+    const normalized = normalizeDayPeriods(entry.dayPeriods);
+    const daysForEntry = getSelectedDaysFromMap(normalized);
+    const nextExpanded: Partial<Record<DayOfWeek, boolean>> = {};
+    daysForEntry.forEach(d => {
+      nextExpanded[d] = true;
+    });
+
+    setEditingId(entry.id);
+    setSubCode(entry.subCode);
+    setSubName(entry.subName);
+    setFacultyName(entry.facultyName);
+    setSelectedDays(daysForEntry);
+    setDayPeriods(normalized);
+    setExpandedDays(nextExpanded);
   };
 
   const handleDeleteClass = (id: string) => {
     if (isLocked) return;
-    setClasses(classes.filter(c => c.id !== id));
+    setError('');
+    setActionFeedback('');
+    setClasses(prev => prev.filter(c => c.id !== id));
+    if (editingId === id) {
+      resetComposer();
+    }
   };
 
-  const buildDayTimetable = (): DayTimetable => {
-    const schedule: DayTimetable = {
-      Monday: [],
-      Tuesday: [],
-      Wednesday: [],
-      Thursday: [],
-      Friday: [],
-      Saturday: []
-    };
+  const handleRemoveSingleSlot = (
+    assignmentId: string,
+    day: DayOfWeek,
+    periodId: StudentPeriodId
+  ) => {
+    if (isLocked) return;
+    setError('');
+    setActionFeedback('');
 
-    const periodMeta = [
-      { periodNumber: 1, id: 'P1', timeRange: '08:00 AM – 09:30 AM' },
-      { periodNumber: 2, id: 'P2', timeRange: '09:45 AM – 11:15 AM' },
-      { periodNumber: 3, id: 'P3', timeRange: '01:15 PM – 02:45 PM' },
-      { periodNumber: 4, id: 'P4', timeRange: '03:00 PM – 04:30 PM' }
-    ];
+    const next = removeIndividualSlotFromAssignments(classes, assignmentId, day, periodId);
+    setClasses(next);
 
-    days.forEach(d => {
-      schedule[d] = periodMeta.map(p => {
-        const cls = classes.find(c => c.days.includes(d) && c.slots.includes(p.id));
-        if (cls) {
-          return {
-            periodNumber: p.periodNumber,
-            timeRange: p.timeRange,
-            title: cls.subName,
-            code: cls.subCode,
-            type: 'lecture',
-            facultyName: cls.facultyName
-          };
-        }
-        return {
-          periodNumber: p.periodNumber,
-          timeRange: p.timeRange,
-          title: 'Free Slot',
-          type: 'free'
-        };
-      });
-    });
-
-    return schedule;
+    if (editingId === assignmentId) {
+      const updated = next.find(item => item.id === assignmentId);
+      if (!updated) {
+        resetComposer();
+      } else {
+        const normalized = normalizeDayPeriods(updated.dayPeriods);
+        setSelectedDays(getSelectedDaysFromMap(normalized));
+        setDayPeriods(normalized);
+      }
+    }
   };
+
+  // Save draft checkpoint to Firestore without ever marking timetable or onboarding complete
+  useEffect(() => {
+    if (!hydratedRef.current || loadingInitial || isLocked) return;
+    if (!currentUser.id || auth.currentUser?.uid !== currentUser.id) return;
+
+    const snapshot = serializeAssignments(classes);
+    if (snapshot === lastDraftSnapshotRef.current) return;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const draftSchedule = buildStudentDayTimetable(classes);
+        await timetableService.saveTimetable(currentUser.id, draftSchedule, 'DRAFT');
+        await updateUserProfile(
+          {
+            timetableCompleted: false,
+            timetableStatus: 'DRAFT',
+            onboardingCompleted: false,
+            onboardingStep: 'timetable_setup'
+          },
+          { throwOnError: false, preserveProfileCompleted: true }
+        );
+        lastDraftSnapshotRef.current = snapshot;
+      } catch (err) {
+        console.warn('[StudentTimetable] Auto-draft checkpoint warning:', err);
+      }
+    }, 650);
+
+    return () => window.clearTimeout(timer);
+  }, [classes, loadingInitial, isLocked, currentUser.id, updateUserProfile]);
 
   const handleFinalizeSubmission = async () => {
-    setIsLocked(true);
-    setShowReviewModal(false);
-    setSuccess(true);
+    if (isLocked || submitting) return;
+    setError('');
 
-    const schedule = buildDayTimetable();
-
-    try {
-      if (currentUser.id) {
-        await timetableService.saveTimetable(currentUser.id, schedule, 'FINALIZED');
-      }
-      await updateUserProfile({
-        timetableCompleted: true,
-        timetableStatus: 'FINALIZED',
-        timetableSubmitted: true
-      });
-    } catch (err) {
-      console.warn('Error saving finalized timetable:', err);
+    if (classes.length === 0 || countScheduledSlots(classes) === 0) {
+      setShowReviewModal(false);
+      setError('Please add at least one subject slot to your timetable before finalizing.');
+      return;
     }
 
-    setTimeout(() => {
-      navigate('/student/dashboard#available-desks');
-    }, 1200);
+    if (!currentUser.id || auth.currentUser?.uid !== currentUser.id) {
+      setShowReviewModal(false);
+      setError('Your session has expired. Please sign in again to save your timetable.');
+      return;
+    }
+
+    const schedule = buildStudentDayTimetable(classes);
+    setSubmitting(true);
+
+    try {
+      await timetableService.saveTimetable(currentUser.id, schedule, 'FINALIZED');
+      await updateUserProfile(
+        {
+          timetableCompleted: true,
+          timetableStatus: 'FINALIZED',
+          timetableSubmitted: true,
+          onboardingCompleted: true,
+          onboardingStep: 'completed'
+        },
+        { throwOnError: true, preserveProfileCompleted: true }
+      );
+
+      setIsLocked(true);
+      setShowReviewModal(false);
+      setSuccess(true);
+      navigate('/student/dashboard#available-desks', { replace: true });
+    } catch (err: any) {
+      setShowReviewModal(false);
+      setError(
+        err?.message ||
+          'Failed to save your timetable. Please check your internet connection and try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const getClassForCell = (day: DayOfWeek, slotId: string) => {
-    return classes.find(c => c.days.includes(day) && c.slots.includes(slotId));
-  };
-
-  const totalScheduledClasses = classes.length * selectedDays.length;
-  const freePeriods = Math.max(0, 24 - totalScheduledClasses);
+  const totalScheduledSlots = useMemo(() => countScheduledSlots(classes), [classes]);
+  const freePeriods = useMemo(() => countFreeSlots(classes), [classes]);
+  const orderedSelectedDays = useMemo(
+    () => STUDENT_DAYS.filter(d => selectedDays.includes(d)),
+    [selectedDays]
+  );
 
   return (
     <div className="min-h-screen bg-[#F6F7FB] flex flex-col justify-between pb-24 md:pb-12 relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif]">
@@ -225,21 +373,26 @@ export const SubmitTimetablePage: React.FC = () => {
 
       <Header />
 
-      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 relative z-10">
-        <BackButton fallbackPath="/student/dashboard" />
+      <main className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 relative z-10">
+        <BackButton
+          fallbackPath={currentUser.onboardingCompleted ? '/student/dashboard' : '/profile/complete'}
+        />
 
         {/* Hero Section */}
         <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200/80 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-[#2563EB] font-bold uppercase tracking-wider text-[10px]">
                 Student Timetable Submission
               </span>
               <span className="text-xs text-slate-400">Saveetha Engineering College</span>
             </div>
-            <h2 className="text-2xl sm:text-3xl font-black text-[#14264B]">Submit Weekly Schedule</h2>
+            <h2 className="text-2xl sm:text-3xl font-black text-[#14264B]">
+              Submit Weekly Schedule
+            </h2>
             <p className="text-xs sm:text-sm text-slate-600">
-              Configure your 4 fixed daily periods (P1 – P4) from Monday to Saturday to reflect live presence across desk workspaces.
+              Select days and assign independent periods (P1 – P4) for each day from Monday to
+              Saturday to reflect live presence across desk workspaces.
             </p>
           </div>
 
@@ -252,7 +405,7 @@ export const SubmitTimetablePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowReviewModal(true)}
-                disabled={classes.length === 0}
+                disabled={totalScheduledSlots === 0}
                 className="px-6 py-3 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-bold text-xs shadow-lg shadow-blue-500/25 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 <Lock className="w-4 h-4" /> Finalize &amp; Lock Timetable
@@ -262,9 +415,19 @@ export const SubmitTimetablePage: React.FC = () => {
         </div>
 
         {error && (
-          <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
+          <div
+            role="alert"
+            className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-start gap-2.5"
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{error}</span>
+          </div>
+        )}
+
+        {actionFeedback && !error && (
+          <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
+            <Check className="w-4 h-4 shrink-0" />
+            <span>{actionFeedback}</span>
           </div>
         )}
 
@@ -275,89 +438,223 @@ export const SubmitTimetablePage: React.FC = () => {
           </div>
         )}
 
-        {/* 3-Column Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* LEFT COLUMN — ADD CLASS FORM */}
-          <div className="lg:col-span-3 bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+        {/* Responsive Workspace Grid: fits 1024px+ and 1280px+ cleanly with minmax(0,1fr) */}
+        <div className="grid grid-cols-1 lg:grid-cols-[295px_minmax(0,1fr)] xl:grid-cols-[305px_minmax(0,1fr)_285px] gap-5 items-start">
+          {/* LEFT COLUMN — DAY-WISE SUBJECT COMPOSER */}
+          <div className="min-w-0 bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-extrabold text-slate-900 text-xs uppercase tracking-wider">Add Subject / Slot</h3>
-              {isLocked && <span className="text-[10px] text-rose-600 font-bold">Locked</span>}
+              <div className="flex items-center gap-2">
+                <h3 className="font-extrabold text-slate-900 text-xs uppercase tracking-wider">
+                  {editingId ? 'Edit Subject Slots' : 'Add Subject / Slot'}
+                </h3>
+              </div>
+              {isLocked ? (
+                <span className="text-[10px] text-rose-600 font-bold">Locked</span>
+              ) : editingId ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    resetComposer();
+                  }}
+                  className="text-[11px] font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+                >
+                  Cancel Edit
+                </button>
+              ) : null}
             </div>
 
-            <form onSubmit={handleAddClass} className="space-y-4">
+            <form onSubmit={handleAddOrSaveSubject} className="space-y-4">
               <div className="space-y-1">
-                <label className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">Subject Code</label>
+                <label className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">
+                  Subject Code
+                </label>
                 <input
                   type="text"
                   placeholder="e.g. 19AI301"
                   value={subCode}
                   onChange={e => setSubCode(e.target.value)}
                   disabled={isLocked}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs font-semibold uppercase disabled:opacity-50"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs font-semibold uppercase disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">Subject Name</label>
+                <label className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">
+                  Subject Name
+                </label>
                 <input
                   type="text"
                   placeholder="e.g. Machine Learning"
                   value={subName}
                   onChange={e => setSubName(e.target.value)}
                   disabled={isLocked}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs font-semibold disabled:opacity-50"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs font-semibold disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">Faculty Name</label>
+                <label className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">
+                  Faculty Name
+                </label>
                 <input
                   type="text"
                   placeholder="Faculty Instructor Name"
                   value={facultyName}
                   onChange={e => setFacultyName(e.target.value)}
                   disabled={isLocked}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs font-semibold disabled:opacity-50"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs font-semibold disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400"
                 />
               </div>
 
+              {/* Step 1: Day Chips */}
               <div className="space-y-1.5">
-                <label className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">Select Days (Row)</label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {days.map(d => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => handleDayToggle(d)}
-                      disabled={isLocked}
-                      className={`py-2 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                        selectedDays.includes(d) ? 'bg-[#2563EB] text-white shadow-xs' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                    >
-                      {d.slice(0, 3)}
-                    </button>
-                  ))}
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">
+                    Select Days
+                  </label>
+                  <span className="text-[10px] font-semibold text-slate-400">
+                    {orderedSelectedDays.length} selected
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {STUDENT_DAYS.map(day => {
+                    const isSelected = selectedDays.includes(day);
+                    const count = dayPeriods[day]?.length || 0;
+                    return (
+                      <button
+                        key={day}
+                        type="button"
+                        onClick={() => handleDayToggle(day)}
+                        disabled={isLocked}
+                        aria-pressed={isSelected}
+                        className={`py-2 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1 ${
+                          isSelected
+                            ? 'bg-[#2563EB] text-white shadow-xs'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        }`}
+                      >
+                        <span>{day.slice(0, 3)}</span>
+                        {isSelected && count > 0 && (
+                          <span className="px-1 py-0.2 rounded bg-white/20 text-[10px] leading-tight">
+                            {count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">Select Periods (Columns)</label>
-                <div className="space-y-1">
-                  {periods.map(p => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => handleSlotToggle(p.id)}
-                      disabled={isLocked}
-                      className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                        selectedSlots.includes(p.id) ? 'bg-blue-50 border border-blue-300 text-blue-900' : 'bg-slate-50 border border-slate-200 text-slate-700'
-                      }`}
-                    >
-                      <span>Period {p.name}</span>
-                      <span className="text-[10px] text-slate-400">{p.time}</span>
-                    </button>
-                  ))}
+              {/* Step 2: Independent Day-Wise Period Sections */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">
+                    Periods Per Day
+                  </label>
+                  <span className="text-[10px] text-slate-400 font-medium">
+                    Independent per day
+                  </span>
                 </div>
+
+                {orderedSelectedDays.length === 0 ? (
+                  <div className="p-3 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-[11px] text-slate-500 text-center">
+                    Select at least one day above to pick periods.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-[360px] overflow-y-auto pr-0.5">
+                    {orderedSelectedDays.map(day => {
+                      const selectedForDay = dayPeriods[day] || [];
+                      const isExpanded = expandedDays[day] ?? true;
+
+                      return (
+                        <div
+                          key={day}
+                          className="rounded-2xl border border-slate-200/90 bg-slate-50/70 overflow-hidden"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleToggleDayExpand(day)}
+                            className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-100/70 transition-colors cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-xs font-extrabold text-slate-900">{day}</span>
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                  selectedForDay.length > 0
+                                    ? 'bg-blue-100 text-blue-700'
+                                    : 'bg-slate-200/80 text-slate-500'
+                                }`}
+                              >
+                                {selectedForDay.length > 0
+                                  ? `${selectedForDay.length} selected (${selectedForDay.join(', ')})`
+                                  : 'Pick periods'}
+                              </span>
+                            </div>
+                            {isExpanded ? (
+                              <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                            ) : (
+                              <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                            )}
+                          </button>
+
+                          {isExpanded && (
+                            <div className="px-2.5 pb-2.5 pt-1 space-y-1.5 border-t border-slate-200/60 bg-white">
+                              {STUDENT_PERIODS.map(period => {
+                                const isChecked = selectedForDay.includes(period.id);
+                                const conflict = findAssignmentForSlot(
+                                  classes,
+                                  day,
+                                  period.id,
+                                  editingId || undefined
+                                );
+
+                                return (
+                                  <button
+                                    key={period.id}
+                                    type="button"
+                                    onClick={() => handleDayPeriodToggle(day, period.id)}
+                                    disabled={isLocked}
+                                    aria-pressed={isChecked}
+                                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50 ${
+                                      isChecked
+                                        ? 'bg-blue-50 border border-blue-400 text-blue-900'
+                                        : conflict
+                                        ? 'bg-amber-50/70 border border-amber-200 text-amber-900 hover:bg-amber-50'
+                                        : 'bg-slate-50 border border-slate-200 text-slate-700 hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span
+                                        className={`w-4 h-4 rounded flex items-center justify-center text-[10px] shrink-0 ${
+                                          isChecked
+                                            ? 'bg-[#2563EB] text-white'
+                                            : 'border border-slate-300 bg-white text-transparent'
+                                        }`}
+                                      >
+                                        <Check className="w-3 h-3" />
+                                      </span>
+                                      <span>{period.name}</span>
+                                    </div>
+                                    <span className="text-[10px] font-medium truncate text-right">
+                                      {conflict && !isChecked ? (
+                                        <span className="text-amber-700 font-bold">
+                                          Occupied · {conflict.subCode}
+                                        </span>
+                                      ) : (
+                                        <span className="text-slate-400">{period.timeRange}</span>
+                                      )}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <button
@@ -365,54 +662,117 @@ export const SubmitTimetablePage: React.FC = () => {
                 disabled={isLocked}
                 className="w-full py-3.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-bold text-xs shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
-                <Plus className="w-4 h-4" /> Add Subject to Timetable
+                {editingId ? (
+                  <>
+                    <Check className="w-4 h-4" /> Save Subject Changes
+                  </>
+                ) : (
+                  <>
+                    <Plus className="w-4 h-4" /> Add Subject to Timetable
+                  </>
+                )}
               </button>
             </form>
           </div>
 
           {/* CENTER COLUMN — WEEKLY TIMETABLE MATRIX */}
-          <div className="lg:col-span-6 bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs space-y-6">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div className="min-w-0 bg-white rounded-3xl p-4 sm:p-6 border border-slate-200/80 shadow-xs space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
-                <Calendar className="w-5 h-5 text-[#2563EB]" />
-                <h3 className="font-extrabold text-slate-900 text-sm">Weekly Academic Schedule Matrix</h3>
+                <Calendar className="w-5 h-5 text-[#2563EB] shrink-0" />
+                <h3 className="font-extrabold text-slate-900 text-sm">
+                  Weekly Academic Schedule Matrix
+                </h3>
               </div>
-              <span className="px-3 py-1 rounded-full bg-blue-50 text-[#2563EB] font-bold text-xs">
+              <span className="px-3 py-1 rounded-full bg-blue-50 text-[#2563EB] font-bold text-[11px]">
                 Days (Rows) × Periods (Columns)
               </span>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-center border-collapse text-xs min-w-[600px]">
+            {/* DESKTOP TABLE: Full-width fixed layout, zero horizontal scroll */}
+            <div className="hidden md:block w-full min-w-0">
+              <table className="w-full table-fixed border-collapse text-left">
+                <colgroup>
+                  <col className="w-[96px] xl:w-[104px]" />
+                  <col />
+                  <col />
+                  <col />
+                  <col />
+                </colgroup>
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 font-extrabold text-slate-500 uppercase tracking-wider text-[11px]">
-                    <th className="py-3 px-3 text-left w-28">Day \ Period</th>
-                    {periods.map(p => (
-                      <th key={p.id} className="py-3 px-2">
-                        <div>{p.name}</div>
-                        <div className="text-[9px] text-slate-400 font-normal">{p.time}</div>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                    <th className="py-3 px-2.5 font-extrabold uppercase tracking-wider text-[11px] rounded-tl-xl">
+                      Day
+                    </th>
+                    {STUDENT_PERIODS.map((period, idx) => (
+                      <th
+                        key={period.id}
+                        className={`py-3 px-2 text-center border-l border-slate-200/70 ${
+                          idx === STUDENT_PERIODS.length - 1 ? 'rounded-tr-xl' : ''
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold text-slate-800">{period.name}</div>
+                        <div className="text-[10px] font-medium text-slate-400 leading-tight mt-0.5 whitespace-nowrap">
+                          {period.timeRange}
+                        </div>
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {days.map(d => (
-                    <tr key={d} className="hover:bg-slate-50/50">
-                      <td className="py-4 px-3 text-left font-extrabold text-slate-900 bg-slate-50/60 border-r border-slate-100">
-                        {d}
+                  {STUDENT_DAYS.map(day => (
+                    <tr key={day} className="hover:bg-slate-50/40">
+                      <td className="py-2.5 px-2.5 font-extrabold text-xs text-slate-900 bg-slate-50/60 border-r border-slate-100 align-middle">
+                        {day}
                       </td>
-                      {periods.map(p => {
-                        const cellClass = getClassForCell(d, p.id);
+                      {STUDENT_PERIODS.map(period => {
+                        const cellClass = findAssignmentForSlot(classes, day, period.id);
+                        const isBeingEdited = Boolean(
+                          cellClass && editingId && cellClass.id === editingId
+                        );
+
                         return (
-                          <td key={p.id} className="py-3 px-2 border-r border-slate-100 last:border-r-0">
+                          <td
+                            key={period.id}
+                            className="p-1.5 border-r border-slate-100 last:border-r-0 align-stretch"
+                          >
                             {cellClass ? (
-                              <div className="p-2.5 rounded-2xl bg-blue-50 border border-blue-200 text-blue-900 text-xs font-bold space-y-0.5 shadow-2xs">
-                                <div className="text-blue-700 font-black">{cellClass.subCode}</div>
-                                <div className="text-[11px] truncate">{cellClass.subName}</div>
-                                <div className="text-[9px] text-slate-500 truncate">{cellClass.facultyName}</div>
+                              <div
+                                onClick={() => !isLocked && handleStartEdit(cellClass)}
+                                className={`group relative min-h-[68px] h-full p-2 rounded-xl border transition-all flex flex-col justify-between ${
+                                  isBeingEdited
+                                    ? 'bg-blue-100/80 border-blue-500 ring-2 ring-blue-500/20'
+                                    : 'bg-blue-50/90 border-blue-200/90 hover:border-blue-300'
+                                } ${!isLocked ? 'cursor-pointer' : ''}`}
+                              >
+                                <div className="flex items-start justify-between gap-1">
+                                  <span className="text-[11px] font-black text-blue-700 leading-tight truncate">
+                                    {cellClass.subCode}
+                                  </span>
+                                  {!isLocked && (
+                                    <button
+                                      type="button"
+                                      onClick={e => {
+                                        e.stopPropagation();
+                                        handleRemoveSingleSlot(cellClass.id, day, period.id);
+                                      }}
+                                      aria-label={`Remove ${cellClass.subCode} from ${day} ${period.id}`}
+                                      title={`Remove ${day} ${period.id}`}
+                                      className="p-0.5 rounded-md text-blue-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="text-[11px] font-bold text-slate-800 leading-snug line-clamp-2 mt-0.5">
+                                  {cellClass.subName}
+                                </div>
+                                <div className="text-[9.5px] font-medium text-slate-500 truncate mt-0.5">
+                                  {cellClass.facultyName}
+                                </div>
                               </div>
                             ) : (
-                              <div className="h-16 rounded-xl border border-dashed border-slate-200 flex items-center justify-center text-slate-300">
+                              <div className="min-h-[68px] h-full rounded-xl border border-dashed border-slate-200 bg-slate-50/40 flex items-center justify-center">
                                 <span className="text-[11px] text-slate-400 font-medium">Free</span>
                               </div>
                             )}
@@ -425,66 +785,205 @@ export const SubmitTimetablePage: React.FC = () => {
               </table>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 pt-2 text-center text-xs">
+            {/* MOBILE MATRIX: Dedicated compact 6-day x 4-period grid without horizontal scroll */}
+            <div className="block md:hidden space-y-1.5">
+              <div className="grid grid-cols-[44px_repeat(4,minmax(0,1fr))] gap-1 text-center bg-slate-50 rounded-xl p-1.5 border border-slate-200/80">
+                <div className="flex items-center justify-center text-[10px] font-extrabold text-slate-600 uppercase">
+                  Day
+                </div>
+                {STUDENT_PERIODS.map(period => (
+                  <div key={period.id} className="min-w-0">
+                    <div className="text-[10px] font-extrabold text-slate-800">{period.name}</div>
+                    <div className="text-[8.5px] font-medium text-slate-400 leading-tight truncate">
+                      {period.compactTime}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-1">
+                {STUDENT_DAYS.map(day => (
+                  <div
+                    key={day}
+                    className="grid grid-cols-[44px_repeat(4,minmax(0,1fr))] gap-1 items-stretch"
+                  >
+                    <div className="rounded-lg bg-slate-50 border border-slate-200/70 flex items-center justify-center text-[10px] font-extrabold text-slate-800">
+                      {day.slice(0, 3)}
+                    </div>
+                    {STUDENT_PERIODS.map(period => {
+                      const cellClass = findAssignmentForSlot(classes, day, period.id);
+                      return cellClass ? (
+                        <button
+                          key={period.id}
+                          type="button"
+                          onClick={() => !isLocked && handleStartEdit(cellClass)}
+                          className="min-w-0 min-h-[50px] p-1 rounded-lg bg-blue-50 border border-blue-200 text-left flex flex-col justify-center gap-0.5 cursor-pointer"
+                        >
+                          <span className="text-[9px] font-black text-blue-700 truncate block">
+                            {cellClass.subCode}
+                          </span>
+                          <span className="text-[8.5px] font-semibold text-slate-700 leading-tight line-clamp-2 block">
+                            {cellClass.subName}
+                          </span>
+                        </button>
+                      ) : (
+                        <div
+                          key={period.id}
+                          className="min-h-[50px] rounded-lg border border-dashed border-slate-200 bg-slate-50/40 flex items-center justify-center"
+                        >
+                          <span className="text-[9px] font-medium text-slate-400">Free</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Stats Footer */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 text-center text-xs">
               <div className="p-3 rounded-2xl bg-slate-50 border border-slate-100">
                 <span className="text-[10px] font-bold text-slate-400 uppercase">Subjects</span>
                 <div className="text-xl font-black text-slate-900">{classes.length}</div>
               </div>
               <div className="p-3 rounded-2xl bg-slate-50 border border-slate-100">
+                <span className="text-[10px] font-bold text-slate-400 uppercase">Scheduled</span>
+                <div className="text-xl font-black text-slate-900">{totalScheduledSlots}</div>
+              </div>
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-100">
                 <span className="text-[10px] font-bold text-slate-400 uppercase">Status</span>
-                <div className={`text-sm font-black ${isLocked ? 'text-rose-600' : 'text-emerald-600'}`}>
+                <div
+                  className={`text-sm font-black mt-1 ${
+                    isLocked ? 'text-rose-600' : 'text-emerald-600'
+                  }`}
+                >
                   {isLocked ? 'Locked' : 'Draft'}
                 </div>
               </div>
               <div className="p-3 rounded-2xl bg-slate-50 border border-slate-100">
-                <span className="text-[10px] font-bold text-slate-400 uppercase">Free Periods</span>
+                <span className="text-[10px] font-bold text-slate-400 uppercase">
+                  Free Periods
+                </span>
                 <div className="text-xl font-black text-blue-600">{freePeriods}</div>
               </div>
             </div>
           </div>
 
-          {/* RIGHT COLUMN — SUBJECTS LIST */}
-          <div className="lg:col-span-3 space-y-4">
+          {/* RIGHT COLUMN — ADDED SUBJECTS & INDIVIDUAL SLOT CONTROLS */}
+          <div className="min-w-0 lg:col-span-2 xl:col-span-1 space-y-4">
             <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-3">
-              <h4 className="font-extrabold text-slate-900 text-xs uppercase tracking-wider">Added Subjects ({classes.length})</h4>
+              <div className="flex items-center justify-between">
+                <h4 className="font-extrabold text-slate-900 text-xs uppercase tracking-wider">
+                  Added Subjects ({classes.length})
+                </h4>
+                <span className="text-[10px] font-bold text-slate-400">
+                  {totalScheduledSlots}/24 slots
+                </span>
+              </div>
+
               {classes.length === 0 ? (
                 <div className="p-6 text-center text-slate-400 bg-slate-50/70 rounded-2xl border border-dashed border-slate-200 space-y-1">
                   <p className="text-xs font-bold text-slate-600">No classes added yet</p>
-                  <p className="text-[11px] text-slate-400">Add your courses using the form on the left.</p>
+                  <p className="text-[11px] text-slate-400">
+                    Add your subjects using the day-wise selector on the left.
+                  </p>
                 </div>
               ) : (
-                <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-                  {classes.map(c => (
-                    <div key={c.id} className="p-3 rounded-2xl bg-slate-50 border border-slate-200/70 flex items-center justify-between gap-2">
-                      <div className="overflow-hidden">
-                        <div className="flex items-center gap-2">
-                          <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-black">{c.subCode}</span>
-                          <h5 className="font-extrabold text-slate-900 text-xs truncate">{c.subName}</h5>
-                        </div>
-                        <p className="text-[10px] text-slate-500 mt-0.5 truncate">{c.days.map(d => d.slice(0,3)).join(', ')} • {c.slots.join(', ')}</p>
-                      </div>
+                <div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
+                  {classes.map(entry => {
+                    const entryDays = getSelectedDaysFromMap(entry.dayPeriods);
+                    const isEditingThis = editingId === entry.id;
 
-                      {!isLocked && (
-                        <button
-                          onClick={() => handleDeleteClass(c.id)}
-                          className="p-1.5 rounded-xl text-rose-500 hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                    return (
+                      <div
+                        key={entry.id}
+                        className={`p-3 rounded-2xl border space-y-2 transition-colors ${
+                          isEditingThis
+                            ? 'bg-blue-50/70 border-blue-300'
+                            : 'bg-slate-50 border-slate-200/70'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-black">
+                                {entry.subCode}
+                              </span>
+                              <h5 className="font-extrabold text-slate-900 text-xs truncate">
+                                {entry.subName}
+                              </h5>
+                            </div>
+                            <p className="text-[10px] text-slate-500 mt-0.5 truncate">
+                              {entry.facultyName}
+                            </p>
+                          </div>
+
+                          {!isLocked && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleStartEdit(entry)}
+                                aria-label={`Edit ${entry.subCode}`}
+                                title="Edit subject slots"
+                                className="p-1.5 rounded-xl text-blue-600 hover:bg-blue-100/70 transition-colors cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteClass(entry.id)}
+                                aria-label={`Delete ${entry.subCode}`}
+                                title="Remove entire subject"
+                                className="p-1.5 rounded-xl text-rose-500 hover:bg-rose-50 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Day-wise period slot pills with individual slot removal */}
+                        <div className="flex flex-wrap gap-1">
+                          {entryDays.map(day =>
+                            (entry.dayPeriods[day] || []).map(periodId => (
+                              <span
+                                key={`${entry.id}-${day}-${periodId}`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-[10px] font-bold text-slate-700"
+                              >
+                                <span>
+                                  {day.slice(0, 3)} · {periodId}
+                                </span>
+                                {!isLocked && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleRemoveSingleSlot(entry.id, day, periodId)
+                                    }
+                                    aria-label={`Remove ${day} ${periodId} from ${entry.subCode}`}
+                                    className="text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </span>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
           </div>
-
         </div>
       </main>
 
-      <footer className="max-w-7xl w-full mx-auto text-center text-xs text-slate-500 py-6 mt-auto">
+      <footer className="max-w-[1440px] w-full mx-auto text-center text-xs text-slate-500 py-6 mt-auto">
         Saveetha Engineering College • AICTE Idea Lab • Sync Desk Platform
       </footer>
+
+      {currentUser.onboardingCompleted && <BottomNav />}
 
       {/* Review & Finalize Modal */}
       {showReviewModal && (
@@ -496,24 +995,27 @@ export const SubmitTimetablePage: React.FC = () => {
             <div className="space-y-2">
               <h3 className="text-xl font-black text-slate-900">Finalize &amp; Lock Timetable</h3>
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                Your timetable will be permanently saved to Firestore. Changes will require admin approval.
+                Your timetable ({classes.length} subjects, {totalScheduledSlots} scheduled slots)
+                will be permanently saved to Firestore. Changes will require admin approval.
               </p>
             </div>
             <div className="flex items-center justify-end gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setShowReviewModal(false)}
-                className="px-5 py-3 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer"
+                disabled={submitting}
+                className="px-5 py-3 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer disabled:opacity-50"
               >
                 Continue Editing
               </button>
               <button
                 type="button"
                 onClick={handleFinalizeSubmission}
-                className="px-6 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-lg cursor-pointer flex items-center gap-1.5"
+                disabled={submitting}
+                className="px-6 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-lg cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
               >
                 <Lock className="w-4 h-4" />
-                <span>Confirm &amp; Lock</span>
+                <span>{submitting ? 'Saving...' : 'Confirm & Lock'}</span>
               </button>
             </div>
           </div>

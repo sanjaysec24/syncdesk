@@ -9,6 +9,7 @@ export {
   resolveFacultyOnboardingStep,
   getRouteForFacultyStep
 } from './facultyOnboardingService';
+export { onboardingService } from './onboardingService';
 export { groupService } from './groupService';
 export { chatService } from './chatService';
 export { notificationService } from './notificationService';

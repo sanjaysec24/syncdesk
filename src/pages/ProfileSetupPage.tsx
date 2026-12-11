@@ -1,134 +1,269 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import { facultyOnboardingService } from '../services';
+import { facultyOnboardingService, userService } from '../services';
 import { auth } from '../lib/firebase';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { BackButton } from '../components/common/BackButton';
-import { User, Mail, Building2, Calendar, Phone, ArrowRight, ShieldCheck } from 'lucide-react';
+import { User as UserType } from '../types';
+import {
+  MAX_BIO_LENGTH,
+  MAX_PROFILE_TAGS,
+  addProfileTag,
+  buildGithubProfileUrl,
+  buildProfileCompletionPayload,
+  extractGithubUsername,
+  isValidGithubUsername,
+  isValidLinkedinProfileUrl,
+  isValidPhoneNumber,
+  removeProfileTag,
+  resolveWhatsappValue
+} from '../utils/profileOnboarding';
+import {
+  ArrowRight,
+  Building2,
+  ExternalLink,
+  Github,
+  Linkedin,
+  Mail,
+  MessageCircle,
+  Phone,
+  Plus,
+  Sparkles,
+  UserCheck,
+  X
+} from 'lucide-react';
 
 export const ProfileSetupPage: React.FC = () => {
-  const { currentUser, updateUserProfile } = useApp();
+  const { currentUser, updateUserProfile, refreshCurrentUser } = useApp();
   const navigate = useNavigate();
 
   const role = currentUser.role;
+  const isFaculty = role === 'faculty';
 
-  const [fullName, setFullName] = useState(currentUser.name || '');
-  const [email, setEmail] = useState(currentUser.email || '');
-  const [regNumber, setRegNumber] = useState(currentUser.regNumber || '');
-  const [employeeId, setEmployeeId] = useState(currentUser.employeeId || '');
-  const [department, setDepartment] = useState(currentUser.department || 'Computer Science & Engineering');
-  const [academicYear, setAcademicYear] = useState(currentUser.year || 'III Year');
-  const [designation, setDesignation] = useState(currentUser.designation || 'Assistant Professor');
+  const [retrievedUser, setRetrievedUser] = useState<UserType>(currentUser);
   const [phone, setPhone] = useState(currentUser.phone || '');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [whatsappNumber, setWhatsappNumber] = useState(currentUser.whatsappNumber || '');
+  const [sameAsPhone, setSameAsPhone] = useState(() => {
+    const p = (currentUser.phone || '').trim();
+    const w = (currentUser.whatsappNumber || '').trim();
+    return Boolean(p && w && p === w);
+  });
+  const [linkedinUrl, setLinkedinUrl] = useState(currentUser.linkedinUrl || '');
+  const [githubUsername, setGithubUsername] = useState(() =>
+    extractGithubUsername(currentUser.githubUrl)
+  );
+  const [bio, setBio] = useState(currentUser.bio || '');
+  const [skills, setSkills] = useState<string[]>(
+    Array.isArray(currentUser.skills) ? currentUser.skills : []
+  );
+  const [interests, setInterests] = useState<string[]>(
+    Array.isArray(currentUser.interests) ? currentUser.interests : []
+  );
+  const [areasOfExpertise, setAreasOfExpertise] = useState<string[]>(
+    Array.isArray(currentUser.areasOfExpertise) ? currentUser.areasOfExpertise : []
+  );
 
+  const [skillInput, setSkillInput] = useState('');
+  const [interestInput, setInterestInput] = useState('');
+  const [expertiseInput, setExpertiseInput] = useState('');
+
+  const [loading, setLoading] = useState(false);
+  const [hydrating, setHydrating] = useState(false);
+  const [error, setError] = useState('');
+  const hydratedUidRef = useRef<string>('');
+
+  const hydrateFormFromProfile = (profile: UserType) => {
+    setRetrievedUser(profile);
+    const nextPhone = profile.phone || '';
+    const nextWhatsapp = profile.whatsappNumber || '';
+    const isSynced = Boolean(
+      nextPhone.trim() && nextWhatsapp.trim() && nextPhone.trim() === nextWhatsapp.trim()
+    );
+
+    setPhone(nextPhone);
+    setWhatsappNumber(isSynced ? nextPhone : nextWhatsapp);
+    setSameAsPhone(isSynced);
+    setLinkedinUrl(profile.linkedinUrl || '');
+    setGithubUsername(extractGithubUsername(profile.githubUrl));
+    setBio(profile.bio || '');
+    setSkills(Array.isArray(profile.skills) ? profile.skills : []);
+    setInterests(Array.isArray(profile.interests) ? profile.interests : []);
+    setAreasOfExpertise(
+      Array.isArray(profile.areasOfExpertise) ? profile.areasOfExpertise : []
+    );
+  };
+
+  // Retrieve latest registration & profile details directly from Firebase profile
   useEffect(() => {
-    setFullName(currentUser.name || '');
-    setEmail(currentUser.email || '');
-    if (currentUser.regNumber) setRegNumber(currentUser.regNumber);
-    if (currentUser.employeeId) setEmployeeId(currentUser.employeeId);
-    if (currentUser.department) setDepartment(currentUser.department);
-    if (currentUser.year) setAcademicYear(currentUser.year);
-    if (currentUser.designation) setDesignation(currentUser.designation);
-    if (currentUser.phone) setPhone(currentUser.phone);
+    let active = true;
+    const uid = currentUser.id;
+    if (!uid) return;
+
+    if (hydratedUidRef.current !== uid) {
+      hydrateFormFromProfile(currentUser);
+      hydratedUidRef.current = uid;
+    }
+
+    setHydrating(true);
+    userService
+      .getUserProfile(uid)
+      .then(remoteProfile => {
+        if (!active || !remoteProfile) return;
+        hydrateFormFromProfile({ ...currentUser, ...remoteProfile });
+      })
+      .finally(() => {
+        if (active) setHydrating(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [currentUser.id]);
 
-  const departmentsList = [
-    'Computer Science & Engineering',
-    'AI & Data Science',
-    'Information Technology',
-    'Electronics & Communication',
-    'Electrical & Electronics',
-    'Mechanical Engineering',
-    'Civil Engineering'
-  ];
+  // Keep WhatsApp synced live when "Same as phone number" is checked
+  useEffect(() => {
+    if (sameAsPhone) {
+      setWhatsappNumber(phone);
+    }
+  }, [sameAsPhone, phone]);
+
+  const handleToggleSameAsPhone = (checked: boolean) => {
+    setSameAsPhone(checked);
+    if (checked) {
+      setWhatsappNumber(phone);
+    }
+  };
+
+  const handleAddSkill = () => {
+    if (!skillInput.trim()) return;
+    setSkills(prev => addProfileTag(prev, skillInput, MAX_PROFILE_TAGS));
+    setSkillInput('');
+  };
+
+  const handleAddInterest = () => {
+    if (!interestInput.trim()) return;
+    setInterests(prev => addProfileTag(prev, interestInput, MAX_PROFILE_TAGS));
+    setInterestInput('');
+  };
+
+  const handleAddExpertise = () => {
+    if (!expertiseInput.trim()) return;
+    setAreasOfExpertise(prev => addProfileTag(prev, expertiseInput, MAX_PROFILE_TAGS));
+    setExpertiseInput('');
+  };
+
+  const cleanedGithubUsername = extractGithubUsername(githubUsername);
+  const generatedGithubUrl = buildGithubProfileUrl(githubUsername);
+  const githubValid = isValidGithubUsername(githubUsername);
 
   const handleSaveAndContinue = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
-    if (role === 'student' && !regNumber.trim()) {
-      setError('Registration number is required for students.');
+    const effectiveWhatsapp = resolveWhatsappValue(whatsappNumber, phone, sameAsPhone);
+
+    if (!isValidPhoneNumber(phone)) {
+      setError('Please enter a valid phone number (7–20 digits or standard phone characters).');
       return;
     }
 
-    if (role === 'faculty' && !employeeId.trim()) {
-      setError('Employee ID is required for faculty.');
+    if (!sameAsPhone && !isValidPhoneNumber(effectiveWhatsapp)) {
+      setError('Please enter a valid WhatsApp number (7–20 digits or standard phone characters).');
       return;
     }
 
-    if (role === 'faculty') {
-      setLoading(true);
-      try {
-        const nextStep = currentUser.onboardingCompleted
-          ? 'DASHBOARD'
-          : currentUser.timetableCompleted
-          ? 'AVAILABLE_DESKS'
-          : 'TIMETABLE';
-
-        await updateUserProfile({
-          name: fullName.trim(),
-          email: email.trim(),
-          role,
-          department,
-          designation,
-          employeeId: employeeId.trim(),
-          phone: phone.trim(),
-          emailVerified: auth.currentUser?.emailVerified ?? currentUser.emailVerified ?? true,
-          profileCompleted: true,
-          currentOnboardingStep: nextStep
-        });
-
-        const resolved = await facultyOnboardingService.syncAndResolveFacultyState(currentUser.id, {
-          ...currentUser,
-          name: fullName.trim(),
-          email: email.trim(),
-          department,
-          designation,
-          employeeId: employeeId.trim(),
-          phone: phone.trim(),
-          emailVerified: auth.currentUser?.emailVerified ?? true,
-          profileCompleted: true
-        });
-        navigate(resolved.route, { replace: true });
-      } catch (err: any) {
-        setError(err?.message || 'Failed to save your Faculty profile to Firestore. Please try again.');
-      } finally {
-        setLoading(false);
-      }
+    if (!isValidLinkedinProfileUrl(linkedinUrl)) {
+      setError('LinkedIn profile must be a valid LinkedIn URL starting with https:// or http://.');
       return;
     }
+
+    if (!isValidGithubUsername(githubUsername)) {
+      setError('Please enter a valid GitHub username (letters, numbers, or single hyphens).');
+      return;
+    }
+
+    if (bio.trim().length > MAX_BIO_LENGTH) {
+      setError(`Bio must be ${MAX_BIO_LENGTH} characters or fewer.`);
+      return;
+    }
+
+    // Commit any uncommitted tag input text so users don't lose typed items on submit
+    const finalSkills = skillInput.trim()
+      ? addProfileTag(skills, skillInput, MAX_PROFILE_TAGS)
+      : skills;
+    const finalInterests = interestInput.trim()
+      ? addProfileTag(interests, interestInput, MAX_PROFILE_TAGS)
+      : interests;
+    const finalExpertise = expertiseInput.trim()
+      ? addProfileTag(areasOfExpertise, expertiseInput, MAX_PROFILE_TAGS)
+      : areasOfExpertise;
+
+    setSkills(finalSkills);
+    setInterests(finalInterests);
+    setAreasOfExpertise(finalExpertise);
+    setSkillInput('');
+    setInterestInput('');
+    setExpertiseInput('');
+
+    const emailVerifiedStatus =
+      auth.currentUser?.emailVerified ?? retrievedUser.emailVerified ?? currentUser.emailVerified ?? true;
+
+    const payload = buildProfileCompletionPayload({
+      role,
+      phone,
+      whatsappNumber,
+      sameAsPhone,
+      linkedinUrl,
+      githubUsername,
+      bio,
+      skills: finalSkills,
+      interests: finalInterests,
+      areasOfExpertise: finalExpertise,
+      emailVerified: emailVerifiedStatus,
+      existingUser: retrievedUser
+    });
 
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      updateUserProfile({
-        name: fullName,
-        email,
-        role,
-        department,
-        year: role === 'student' ? academicYear : undefined,
-        designation: undefined,
-        phone,
-        profileCompleted: true
+    try {
+      await updateUserProfile(payload, {
+        throwOnError: true,
+        preserveProfileCompleted: false
       });
 
-      if (role === 'admin') {
-        navigate('/admin');
+      if (isFaculty) {
+        const resolved = await facultyOnboardingService.syncAndResolveFacultyState(currentUser.id, {
+          ...retrievedUser,
+          ...payload
+        });
+        await refreshCurrentUser().catch(() => null);
+        navigate(resolved.route, { replace: true });
+      } else if (role === 'admin') {
+        navigate('/admin', { replace: true });
       } else {
-        navigate('/student/timetable');
+        await refreshCurrentUser().catch(() => null);
+        navigate('/student/timetable', { replace: true });
       }
-    }, 700);
+    } catch (err: any) {
+      setError(
+        err?.message ||
+          `Failed to save your ${isFaculty ? 'Faculty' : 'Student'} profile. Please try again.`
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   const isEditingProfile =
-    (role === 'faculty' && currentUser.onboardingCompleted) ||
+    (isFaculty && currentUser.onboardingCompleted) ||
     (role === 'student' && currentUser.profileCompleted);
+
+  const identityCode = isFaculty
+    ? retrievedUser.employeeId?.trim()
+    : retrievedUser.regNumber?.trim();
 
   return (
     <div
@@ -142,7 +277,7 @@ export const ProfileSetupPage: React.FC = () => {
       {isEditingProfile ? (
         <Header />
       ) : (
-        <header className="max-w-[1120px] w-full mx-auto mt-4 sm:mt-6 bg-white/95 backdrop-blur-md rounded-2xl shadow-sm border border-slate-200/80 px-6 py-3.5 flex items-center justify-between">
+        <header className="max-w-[1120px] w-full mx-auto mt-4 sm:mt-6 bg-white/95 backdrop-blur-md rounded-2xl shadow-sm border border-slate-200/80 px-6 py-3.5 flex items-center justify-between relative z-10">
           <InstitutionalLogos compact />
         </header>
       )}
@@ -151,216 +286,516 @@ export const ProfileSetupPage: React.FC = () => {
       <main className="max-w-[900px] w-full mx-auto my-auto px-4 sm:px-6 py-8 space-y-4 relative z-10">
         <BackButton
           fallbackPath={
-            role === 'faculty' && currentUser.onboardingCompleted
+            isFaculty && currentUser.onboardingCompleted
               ? '/faculty'
               : role === 'student' && currentUser.profileCompleted
-              ? '/student/dashboard'
-              : '/verify-email'
+                ? '/student/dashboard'
+                : '/verify-email'
           }
         />
-        <div className="bg-white rounded-[24px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-8 sm:p-10 space-y-8">
-          
+
+        <div className="bg-white rounded-[24px] shadow-xl shadow-indigo-950/10 border border-slate-100 p-6 sm:p-10 space-y-7">
           {/* Header Section */}
           <div className="text-center space-y-2">
-            <span className="inline-block px-3.5 py-1 rounded-full bg-blue-50 text-blue-600 font-extrabold text-[11px] uppercase tracking-wider border border-blue-100">
-              STEP 2 OF 4
+            <span className="inline-block px-3.5 py-1 rounded-full bg-blue-50 text-[#2563EB] font-extrabold text-[11px] uppercase tracking-wider border border-blue-100">
+              {isFaculty ? 'STEP 2 OF 4' : 'STEP 2 OF 3'}
             </span>
-            <h2 className="text-3xl sm:text-4xl font-black text-[#101B49] tracking-tight">
+            <h1 className="text-3xl sm:text-4xl font-black text-[#101B49] tracking-tight">
               Complete Your Profile
-            </h2>
+            </h1>
             <p className="text-sm text-slate-500 font-medium">
-              Tell us about yourself to personalize your Sync Desk experience as a{' '}
-              <span className="font-extrabold text-blue-600 uppercase">{role}</span>.
+              {isFaculty
+                ? 'Add a few more details to personalize your faculty workspace.'
+                : 'Add a few more details to personalize your student workspace.'}
             </p>
           </div>
 
+          {/* Synced Signup Summary Strip (Read-Only, retrieved automatically from Firebase) */}
+          {(retrievedUser.name || retrievedUser.department || retrievedUser.email) && (
+            <div className="rounded-2xl bg-slate-50/90 border border-slate-200/80 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-100 text-[#2563EB] flex items-center justify-center shrink-0">
+                  <UserCheck className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="text-sm font-bold text-[#14264B] truncate">
+                      {retrievedUser.name || 'Account Holder'}
+                    </span>
+                    {identityCode && (
+                      <span className="text-xs font-mono font-semibold text-slate-500">
+                        · {identityCode}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500 mt-0.5">
+                    {retrievedUser.department && (
+                      <span className="inline-flex items-center gap-1">
+                        <Building2 className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{retrievedUser.department}</span>
+                      </span>
+                    )}
+                    {!isFaculty && retrievedUser.year && (
+                      <span>· {retrievedUser.year}</span>
+                    )}
+                    {isFaculty && retrievedUser.designation && (
+                      <span>· {retrievedUser.designation}</span>
+                    )}
+                    {retrievedUser.email && (
+                      <span className="inline-flex items-center gap-1 break-all">
+                        <Mail className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{retrievedUser.email}</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+              {hydrating && (
+                <span className="text-[11px] font-semibold text-slate-400">Syncing...</span>
+              )}
+            </div>
+          )}
+
           {error && (
-            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+            <div
+              role="alert"
+              className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold"
+            >
               {error}
             </div>
           )}
 
-          {/* Form */}
+          {/* Profile Completion Form */}
           <form onSubmit={handleSaveAndContinue} className="space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              
-              {/* Full Name */}
+              {/* 1. Phone Number */}
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">Full Name</label>
-                <div className="relative">
-                  <User className="absolute left-4 top-3.5 w-4 h-4 text-slate-400" />
-                  <input
-                    type="text"
-                    value={fullName}
-                    onChange={e => setFullName(e.target.value)}
-                    required
-                    className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
-                  />
-                </div>
-              </div>
-
-              {/* College Email */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">College Email</label>
-                <div className="relative">
-                  <Mail className="absolute left-4 top-3.5 w-4 h-4 text-slate-400" />
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={e => setEmail(e.target.value)}
-                    required
-                    className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
-                  />
-                </div>
-              </div>
-
-              {/* Student Fields: Registration Number & Academic Year */}
-              {role === 'student' && (
-                <>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                      Registration Number <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <span className="absolute left-4 top-3.5 text-slate-400 font-bold text-xs">#</span>
-                      <input
-                        type="text"
-                        value={regNumber}
-                        onChange={e => setRegNumber(e.target.value)}
-                        placeholder="Enter your registration number"
-                        required
-                        className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                      Academic Year <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <Calendar className="absolute left-4 top-3.5 w-4 h-4 text-slate-400" />
-                      <select
-                        value={academicYear}
-                        onChange={e => setAcademicYear(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-10 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB] appearance-none cursor-pointer"
-                      >
-                        <option value="I Year">I Year</option>
-                        <option value="II Year">II Year</option>
-                        <option value="III Year">III Year</option>
-                        <option value="IV Year">IV Year</option>
-                      </select>
-                      <div className="absolute right-4 top-4 pointer-events-none text-slate-400">▼</div>
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {/* Faculty Fields: Employee ID & Designation */}
-              {role === 'faculty' && (
-                <>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                      Employee ID / Faculty ID <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <ShieldCheck className="absolute left-4 top-3.5 w-4 h-4 text-slate-400" />
-                      <input
-                        type="text"
-                        value={employeeId}
-                        onChange={e => setEmployeeId(e.target.value)}
-                        placeholder="Enter your employee ID"
-                        required
-                        className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                      Designation <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <Calendar className="absolute left-4 top-3.5 w-4 h-4 text-slate-400" />
-                      <select
-                        value={designation}
-                        onChange={e => setDesignation(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-10 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB] appearance-none cursor-pointer"
-                      >
-                        <option value="Professor">Professor</option>
-                        <option value="Associate Professor">Associate Professor</option>
-                        <option value="Assistant Professor">Assistant Professor</option>
-                        <option value="Lab Coordinator">Lab Coordinator</option>
-                      </select>
-                      <div className="absolute right-4 top-4 pointer-events-none text-slate-400">▼</div>
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {/* Department */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  Department <span className="text-rose-500">*</span>
-                </label>
-                <div className="relative">
-                  <Building2 className="absolute left-4 top-3.5 w-4 h-4 text-slate-400" />
-                  <select
-                    value={department}
-                    onChange={e => setDepartment(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-10 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB] appearance-none cursor-pointer"
-                  >
-                    {departmentsList.map((dept, idx) => (
-                      <option key={idx} value={dept}>{dept}</option>
-                    ))}
-                  </select>
-                  <div className="absolute right-4 top-4 pointer-events-none text-slate-400">▼</div>
-                </div>
-              </div>
-
-              {/* Phone Number */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  Phone Number <span className="text-slate-400 font-normal">(Optional)</span>
+                <label
+                  htmlFor="setup-phone"
+                  className="block text-xs font-bold text-slate-700 uppercase tracking-wider"
+                >
+                  Phone Number
                 </label>
                 <div className="relative">
                   <Phone className="absolute left-4 top-3.5 w-4 h-4 text-slate-400" />
                   <input
-                    type="text"
+                    id="setup-phone"
+                    type="tel"
                     value={phone}
                     onChange={e => setPhone(e.target.value)}
-                    placeholder="Enter your phone number"
-                    className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+                    placeholder="e.g. +91 98765 43210"
+                    maxLength={30}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
                   />
                 </div>
               </div>
 
+              {/* 2. WhatsApp Number + "Same as phone number" */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="setup-whatsapp"
+                  className="block text-xs font-bold text-slate-700 uppercase tracking-wider"
+                >
+                  WhatsApp Number
+                </label>
+                <div className="relative">
+                  <MessageCircle className="absolute left-4 top-3.5 w-4 h-4 text-slate-400" />
+                  <input
+                    id="setup-whatsapp"
+                    type="tel"
+                    value={sameAsPhone ? phone : whatsappNumber}
+                    onChange={e => setWhatsappNumber(e.target.value)}
+                    disabled={sameAsPhone}
+                    placeholder="e.g. +91 98765 43210"
+                    maxLength={30}
+                    className={`w-full border border-slate-200 rounded-2xl py-3.5 pl-11 pr-4 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB] ${
+                      sameAsPhone
+                        ? 'bg-slate-100 text-slate-500 cursor-not-allowed'
+                        : 'bg-slate-50 text-slate-900 placeholder:text-slate-400'
+                    }`}
+                  />
+                </div>
+                <label className="inline-flex items-center gap-2 pt-1 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={sameAsPhone}
+                    onChange={e => handleToggleSameAsPhone(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 text-[#2563EB] focus:ring-blue-500/30 cursor-pointer"
+                  />
+                  <span className="text-xs font-semibold text-slate-600">
+                    Same as phone number
+                  </span>
+                </label>
+              </div>
+
+              {/* 3. LinkedIn Profile URL */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="setup-linkedin"
+                  className="block text-xs font-bold text-slate-700 uppercase tracking-wider"
+                >
+                  {isFaculty ? 'LinkedIn Profile URL' : 'LinkedIn Profile'}
+                </label>
+                <div className="relative">
+                  <Linkedin className="absolute left-4 top-3.5 w-4 h-4 text-slate-400" />
+                  <input
+                    id="setup-linkedin"
+                    type="url"
+                    value={linkedinUrl}
+                    onChange={e => setLinkedinUrl(e.target.value)}
+                    placeholder="https://www.linkedin.com/in/username"
+                    maxLength={300}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+                  />
+                </div>
+              </div>
+
+              {/* 4. GitHub Username (auto-constructs https://github.com/{username} with preview) */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="setup-github"
+                  className="block text-xs font-bold text-slate-700 uppercase tracking-wider"
+                >
+                  GitHub Username
+                </label>
+                <div className="relative">
+                  <Github className="absolute left-4 top-3.5 w-4 h-4 text-slate-400" />
+                  <input
+                    id="setup-github"
+                    type="text"
+                    value={githubUsername}
+                    onChange={e => setGithubUsername(e.target.value)}
+                    placeholder="e.g. username"
+                    maxLength={120}
+                    autoComplete="off"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+                  />
+                </div>
+                {cleanedGithubUsername && (
+                  <div className="pt-1 flex items-center gap-1.5 text-xs">
+                    {githubValid && generatedGithubUrl ? (
+                      <a
+                        href={generatedGithubUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-[#2563EB] hover:underline break-all"
+                      >
+                        <span>{generatedGithubUrl}</span>
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                      </a>
+                    ) : (
+                      <span className="font-semibold text-rose-600">
+                        Enter a valid GitHub username (letters, numbers, hyphens only).
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* 5. Bio / About Me */}
+              <div className="space-y-1.5 sm:col-span-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="setup-bio"
+                    className="block text-xs font-bold text-slate-700 uppercase tracking-wider"
+                  >
+                    Bio / About Me
+                  </label>
+                  <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+                    {bio.length} / {MAX_BIO_LENGTH}
+                  </span>
+                </div>
+                <textarea
+                  id="setup-bio"
+                  rows={3}
+                  value={bio}
+                  onChange={e => setBio(e.target.value)}
+                  maxLength={MAX_BIO_LENGTH}
+                  placeholder={
+                    isFaculty
+                      ? 'Share a brief overview of your teaching focus, research background, and mentorship interests...'
+                      : 'Tell peers and mentors about your background, technical focus, and learning goals...'
+                  }
+                  className="w-full bg-slate-50 border border-slate-200 rounded-2xl p-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+                />
+              </div>
+
+              {/* 6 & 7. Role-Specific Multi-Entry Tags */}
+              {isFaculty ? (
+                <>
+                  {/* Faculty Field 6: Areas of Expertise */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor="setup-expertise"
+                        className="block text-xs font-bold text-slate-700 uppercase tracking-wider"
+                      >
+                        Areas of Expertise
+                      </label>
+                      <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+                        {areasOfExpertise.length}/{MAX_PROFILE_TAGS}
+                      </span>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        id="setup-expertise"
+                        type="text"
+                        value={expertiseInput}
+                        onChange={e => setExpertiseInput(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddExpertise();
+                          }
+                        }}
+                        placeholder="e.g. Distributed Systems, VLSI"
+                        className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddExpertise}
+                        className="inline-flex items-center gap-1 px-4 py-3 rounded-2xl bg-[#EFF6FF] hover:bg-blue-100 text-[#2563EB] text-xs font-bold transition-colors shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Add</span>
+                      </button>
+                    </div>
+                    {areasOfExpertise.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {areasOfExpertise.map((item, idx) => (
+                          <span
+                            key={`${item}-${idx}`}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EFF6FF] text-[#14264B] border border-blue-100 text-xs font-semibold"
+                          >
+                            <span>{item}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAreasOfExpertise(prev => removeProfileTag(prev, idx))
+                              }
+                              className="text-slate-400 hover:text-[#2563EB] cursor-pointer"
+                              aria-label={`Remove ${item}`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Faculty Field 7: Research Interests */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor="setup-research-interests"
+                        className="block text-xs font-bold text-slate-700 uppercase tracking-wider"
+                      >
+                        Research Interests
+                      </label>
+                      <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+                        {interests.length}/{MAX_PROFILE_TAGS}
+                      </span>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        id="setup-research-interests"
+                        type="text"
+                        value={interestInput}
+                        onChange={e => setInterestInput(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddInterest();
+                          }
+                        }}
+                        placeholder="e.g. Explainable AI, Edge IoT"
+                        className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddInterest}
+                        className="inline-flex items-center gap-1 px-4 py-3 rounded-2xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-colors shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Add</span>
+                      </button>
+                    </div>
+                    {interests.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {interests.map((item, idx) => (
+                          <span
+                            key={`${item}-${idx}`}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-100 text-xs font-semibold"
+                          >
+                            <span>{item}</span>
+                            <button
+                              type="button"
+                              onClick={() => setInterests(prev => removeProfileTag(prev, idx))}
+                              className="text-indigo-400 hover:text-indigo-900 cursor-pointer"
+                              aria-label={`Remove ${item}`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Student Field 6: Skills */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor="setup-skills"
+                        className="block text-xs font-bold text-slate-700 uppercase tracking-wider"
+                      >
+                        Skills
+                      </label>
+                      <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+                        {skills.length}/{MAX_PROFILE_TAGS}
+                      </span>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        id="setup-skills"
+                        type="text"
+                        value={skillInput}
+                        onChange={e => setSkillInput(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddSkill();
+                          }
+                        }}
+                        placeholder="e.g. React, Python, Embedded C"
+                        className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddSkill}
+                        className="inline-flex items-center gap-1 px-4 py-3 rounded-2xl bg-[#EFF6FF] hover:bg-blue-100 text-[#2563EB] text-xs font-bold transition-colors shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Add</span>
+                      </button>
+                    </div>
+                    {skills.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {skills.map((item, idx) => (
+                          <span
+                            key={`${item}-${idx}`}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EFF6FF] text-[#2563EB] border border-blue-100 text-xs font-semibold"
+                          >
+                            <span>{item}</span>
+                            <button
+                              type="button"
+                              onClick={() => setSkills(prev => removeProfileTag(prev, idx))}
+                              className="text-blue-400 hover:text-blue-900 cursor-pointer"
+                              aria-label={`Remove ${item}`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Student Field 7: Areas of Interest */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor="setup-interests"
+                        className="block text-xs font-bold text-slate-700 uppercase tracking-wider"
+                      >
+                        Areas of Interest
+                      </label>
+                      <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+                        {interests.length}/{MAX_PROFILE_TAGS}
+                      </span>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        id="setup-interests"
+                        type="text"
+                        value={interestInput}
+                        onChange={e => setInterestInput(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddInterest();
+                          }
+                        }}
+                        placeholder="e.g. Robotics, AI, UI Design"
+                        className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddInterest}
+                        className="inline-flex items-center gap-1 px-4 py-3 rounded-2xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-colors shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Add</span>
+                      </button>
+                    </div>
+                    {interests.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {interests.map((item, idx) => (
+                          <span
+                            key={`${item}-${idx}`}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-100 text-xs font-semibold"
+                          >
+                            <span>{item}</span>
+                            <button
+                              type="button"
+                              onClick={() => setInterests(prev => removeProfileTag(prev, idx))}
+                              className="text-indigo-400 hover:text-indigo-900 cursor-pointer"
+                              aria-label={`Remove ${item}`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 text-xs text-slate-500 bg-slate-50 rounded-2xl px-4 py-3 border border-slate-100">
+              <Sparkles className="w-4 h-4 text-[#2563EB] shrink-0" />
+              <span>
+                Press <strong>Enter</strong> or click <strong>Add</strong> to add multiple tags. You can also update these anytime from your Profile page.
+              </span>
             </div>
 
             {/* Submit Button */}
-            <div className="pt-4">
+            <div className="pt-2">
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-4 rounded-2xl bg-gradient-to-r from-[#2563EB] to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-lg shadow-blue-600/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-4 rounded-2xl bg-gradient-to-r from-[#2563EB] to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-sm shadow-lg shadow-blue-600/25 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               >
                 {loading ? (
-                  <span className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+                  <span className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                 ) : (
                   <>
-                    <span>Save & Continue</span>
+                    <span>Save &amp; Continue</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
               </button>
             </div>
           </form>
-
         </div>
       </main>
 
       {/* Footer */}
-      <footer className="max-w-[1120px] w-full mx-auto text-center text-xs text-slate-500 py-4 mt-auto">
+      <footer className="max-w-[1120px] w-full mx-auto text-center text-xs text-slate-500 py-4 mt-auto relative z-10">
         Saveetha Engineering College • AICTE Idea Lab • Sync Desk Platform
       </footer>
 

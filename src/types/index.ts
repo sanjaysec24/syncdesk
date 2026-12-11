@@ -9,6 +9,13 @@ export type FacultyOnboardingStep =
   | 'AVAILABLE_DESKS'
   | 'DASHBOARD';
 
+export type OnboardingStep =
+  | 'email_verification'
+  | 'profile_completion'
+  | 'timetable_setup'
+  | 'desk_discovery'
+  | 'completed';
+
 export interface UserResume {
   url: string;
   fileName: string;
@@ -62,6 +69,7 @@ export interface User {
   deskDiscoverySkipped?: boolean;
   deskDiscoveryCompleted?: boolean;
   onboardingCompleted?: boolean;
+  onboardingStep?: OnboardingStep;
   currentOnboardingStep?: FacultyOnboardingStep;
   joinedDeskIds?: string[];
   pendingDeskRequestIds?: string[];

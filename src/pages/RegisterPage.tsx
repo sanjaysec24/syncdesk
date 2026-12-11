@@ -40,7 +40,7 @@ export const RegisterPage: React.FC = () => {
     setLoading(true);
     try {
       await register(username, email, password, fullName, registerRole as Role);
-      navigate('/profile/complete');
+      navigate('/verify-email', { replace: true });
     } catch (err: any) {
       setError(err.message || 'Registration failed. Please try again.');
     } finally {

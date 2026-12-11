@@ -6,6 +6,23 @@ import { PureBlissBackground } from '../components/welcome/PureBlissBackground';
 import { BackButton } from '../components/common/BackButton';
 import { User, Mail, Lock, Eye, EyeOff, ArrowRight, GraduationCap } from 'lucide-react';
 
+const STUDENT_DEPARTMENTS = [
+  'Computer Science & Engineering (CSE)',
+  'CSE (Cyber Security)',
+  'CSE (Internet of Things)',
+  'Artificial Intelligence & Data Science',
+  'Artificial Intelligence & Machine Learning',
+  'Information Technology',
+  'Electronics & Communication Engineering',
+  'Electrical & Electronics Engineering',
+  'Electronics & Instrumentation Engineering',
+  'Mechanical Engineering',
+  'Agricultural Engineering',
+  'Bio Medical Engineering',
+  'Chemical Engineering',
+  'Medical Electronics'
+] as const;
+
 export const StudentRegisterPage: React.FC = () => {
   const { register } = useApp();
   const navigate = useNavigate();
@@ -13,8 +30,10 @@ export const StudentRegisterPage: React.FC = () => {
   const [regNumber, setRegNumber] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
-  const [department, setDepartment] = useState('Computer Science & Engineering');
-  const [academicYear, setAcademicYear] = useState('3rd Year');
+  const [department, setDepartment] = useState('');
+  const [academicYear, setAcademicYear] = useState('');
+  const [departmentError, setDepartmentError] = useState('');
+  const [academicYearError, setAcademicYearError] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -25,9 +44,25 @@ export const StudentRegisterPage: React.FC = () => {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setDepartmentError('');
+    setAcademicYearError('');
+
+    const missingDept = !department.trim();
+    const missingYear = !academicYear.trim();
+
+    if (missingDept) {
+      setDepartmentError('Please select your department.');
+    }
+    if (missingYear) {
+      setAcademicYearError('Please select your academic year.');
+    }
 
     if (!regNumber || !fullName || !email || !password || !confirmPassword) {
       setError('Please fill in all required fields.');
+      return;
+    }
+
+    if (missingDept || missingYear) {
       return;
     }
 
@@ -114,38 +149,84 @@ export const StudentRegisterPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
               <div className="space-y-1">
-                <label className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider px-1">
+                <label
+                  htmlFor="student-department"
+                  className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider px-1"
+                >
                   Department
                 </label>
                 <select
+                  id="student-department"
                   value={department}
-                  onChange={e => setDepartment(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 px-4 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB] cursor-pointer"
+                  onChange={e => {
+                    setDepartment(e.target.value);
+                    if (e.target.value) setDepartmentError('');
+                  }}
+                  aria-required="true"
+                  aria-invalid={Boolean(departmentError)}
+                  className={`w-full bg-slate-50 border rounded-2xl py-3.5 px-4 text-sm font-medium focus:outline-none focus:ring-2 cursor-pointer truncate ${
+                    department ? 'text-slate-900' : 'text-slate-400'
+                  } ${
+                    departmentError
+                      ? 'border-rose-300 focus:ring-rose-500/20 focus:border-rose-500'
+                      : 'border-slate-200 focus:ring-blue-500/20 focus:border-[#2563EB]'
+                  }`}
                 >
-                  <option value="Computer Science & Engineering">CSE</option>
-                  <option value="Information Technology">IT</option>
-                  <option value="Electronics & Communication">ECE</option>
-                  <option value="Electrical & Electronics">EEE</option>
-                  <option value="Mechanical Engineering">Mechanical</option>
+                  <option value="" disabled className="text-slate-400">
+                    Select Department
+                  </option>
+                  {STUDENT_DEPARTMENTS.map(dept => (
+                    <option key={dept} value={dept} className="text-slate-900">
+                      {dept}
+                    </option>
+                  ))}
                 </select>
+                {departmentError && (
+                  <p role="alert" className="text-[11px] font-semibold text-rose-600 px-1 pt-0.5">
+                    {departmentError}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1">
-                <label className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider px-1">
+                <label
+                  htmlFor="student-academic-year"
+                  className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider px-1"
+                >
                   Academic Year
                 </label>
                 <select
+                  id="student-academic-year"
                   value={academicYear}
-                  onChange={e => setAcademicYear(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 px-4 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB] cursor-pointer"
+                  onChange={e => {
+                    setAcademicYear(e.target.value);
+                    if (e.target.value) setAcademicYearError('');
+                  }}
+                  aria-required="true"
+                  aria-invalid={Boolean(academicYearError)}
+                  className={`w-full bg-slate-50 border rounded-2xl py-3.5 px-4 text-sm font-medium focus:outline-none focus:ring-2 cursor-pointer truncate ${
+                    academicYear ? 'text-slate-900' : 'text-slate-400'
+                  } ${
+                    academicYearError
+                      ? 'border-rose-300 focus:ring-rose-500/20 focus:border-rose-500'
+                      : 'border-slate-200 focus:ring-blue-500/20 focus:border-[#2563EB]'
+                  }`}
                 >
-                  <option value="1st Year">1st Year</option>
-                  <option value="2nd Year">2nd Year</option>
-                  <option value="3rd Year">3rd Year</option>
-                  <option value="Final Year">Final Year</option>
+                  <option value="" disabled className="text-slate-400">
+                    Select Academic Year
+                  </option>
+                  <option value="1st Year" className="text-slate-900">1st Year</option>
+                  <option value="2nd Year" className="text-slate-900">2nd Year</option>
+                  <option value="3rd Year" className="text-slate-900">3rd Year</option>
+                  <option value="Final Year" className="text-slate-900">Final Year</option>
                 </select>
+                {academicYearError && (
+                  <p role="alert" className="text-[11px] font-semibold text-rose-600 px-1 pt-0.5">
+                    {academicYearError}
+                  </p>
+                )}
               </div>
             </div>
 

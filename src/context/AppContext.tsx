@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { User, Role, AdminTier, DayTimetable, GroupTeam, NotificationItem, ActivityLogItem, ChatMessage } from '../types';
-import { authService, userService, facultyOnboardingService, groupService, notificationService, chatService, timetableService } from '../services';
+import { authService, userService, onboardingService, groupService, notificationService, chatService, timetableService } from '../services';
 import { adminAuthService } from '../services/adminAuthService';
 import { presenceService } from '../services/presenceService';
 import { auth, db } from '../lib/firebase';
@@ -86,27 +86,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setVerifiedAdminTier(null);
 
     const strictProfile = await userService.getUserProfileStrict(uid);
-    if (strictProfile) {
-      const safeProfile: User =
-        strictProfile.role === 'admin' ? { ...strictProfile, role: 'student', adminTier: undefined } : strictProfile;
-
-      if (safeProfile.role === 'faculty') {
-        const resolved = await facultyOnboardingService.syncAndResolveFacultyState(uid, safeProfile);
-        setCurrentUser(resolved.user);
-        return resolved.user;
-      }
-      setCurrentUser(safeProfile);
-      return safeProfile;
+    if (!strictProfile) {
+      throw new Error('Unable to load your saved account profile from the server. Please retry or sign in again.');
     }
 
-    const fallbackProfile = await userService.getUserProfile(uid);
-    if (fallbackProfile) {
-      const safeFallback: User =
-        fallbackProfile.role === 'admin' ? { ...fallbackProfile, role: 'student', adminTier: undefined } : fallbackProfile;
-      setCurrentUser(safeFallback);
-      return safeFallback;
-    }
-    return null;
+    const safeProfile: User =
+      strictProfile.role === 'admin' ? { ...strictProfile, role: 'student', adminTier: undefined } : strictProfile;
+
+    const resolved = await onboardingService.syncAndResolveUserOnboarding(uid, safeProfile);
+    setCurrentUser(resolved.user);
+    return resolved.user;
   }, []);
 
   useEffect(() => {
@@ -378,7 +367,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const isFaculty = currentUser.role === 'faculty' || updatedFields.role === 'faculty';
     const shouldThrow = options?.throwOnError ?? isFaculty;
-    const preserveProfileCompleted = options?.preserveProfileCompleted ?? isFaculty;
+    const preserveProfileCompleted = options?.preserveProfileCompleted ?? true;
 
     try {
       await userService.updateUserProfile(currentUser.id, updatedFields, {

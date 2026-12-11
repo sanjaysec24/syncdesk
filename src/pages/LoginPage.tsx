@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import { facultyOnboardingService } from '../services';
+import { onboardingService } from '../services';
 import { AuthBrandingHeader } from '../components/branding/AuthBrandingHeader';
 import { PureBlissBackground } from '../components/welcome/PureBlissBackground';
 import { BackButton } from '../components/common/BackButton';
@@ -32,18 +32,14 @@ export const LoginPage: React.FC = () => {
       const signedInUser = await login(username, password, loginRole);
       if (loginRole === 'admin') {
         navigate('/admin/dashboard', { replace: true });
-      } else if (loginRole === 'faculty') {
-        if (signedInUser) {
-          const resolved = await facultyOnboardingService.syncAndResolveFacultyState(
-            signedInUser.id,
-            signedInUser
-          );
-          navigate(resolved.route, { replace: true });
-        } else {
-          navigate('/faculty');
-        }
+      } else if (signedInUser) {
+        const resolved = await onboardingService.syncAndResolveUserOnboarding(
+          signedInUser.id,
+          signedInUser
+        );
+        navigate(resolved.route, { replace: true });
       } else {
-        navigate('/student/dashboard');
+        setError('Unable to sign in. Please try again.');
       }
     } catch (err: any) {
       setError(err.message || 'Invalid username or password.');
