@@ -16,6 +16,8 @@ export const FacultyRegisterPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [department, setDepartment] = useState('Computer Science & Engineering');
   const [designation, setDesignation] = useState('Assistant Professor');
+  const [residentialStatus, setResidentialStatus] = useState('');
+  const [residentialStatusError, setResidentialStatusError] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -27,7 +29,12 @@ export const FacultyRegisterPage: React.FC = () => {
     e.preventDefault();
     setError('');
 
-    if (!facultyId || !fullName.trim() || !email || !password || !confirmPassword) {
+    const missingResidential = !residentialStatus.trim();
+    if (missingResidential) {
+      setResidentialStatusError('Please select your residential status.');
+    }
+
+    if (!facultyId || !fullName.trim() || !email || !password || !confirmPassword || missingResidential) {
       setError('Please fill in all required fields.');
       return;
     }
@@ -48,7 +55,8 @@ export const FacultyRegisterPage: React.FC = () => {
       await register(facultyId, email, password, cleanFullName, 'faculty', {
         fullName: cleanFullName,
         department,
-        designation
+        designation,
+        residentialStatus
       });
       navigate('/verify-email');
     } catch (err: any) {
@@ -158,6 +166,43 @@ export const FacultyRegisterPage: React.FC = () => {
                   <option value="Lab Instructor">Lab Instructor</option>
                 </select>
               </div>
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="faculty-residential-status"
+                className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider px-1"
+              >
+                Residential Status
+              </label>
+              <select
+                id="faculty-residential-status"
+                value={residentialStatus}
+                onChange={e => {
+                  setResidentialStatus(e.target.value);
+                  if (e.target.value) setResidentialStatusError('');
+                }}
+                aria-required="true"
+                aria-invalid={Boolean(residentialStatusError)}
+                className={`w-full bg-slate-50 border rounded-2xl py-3.5 px-4 text-sm font-medium focus:outline-none focus:ring-2 cursor-pointer truncate ${
+                  residentialStatus ? 'text-slate-900' : 'text-slate-400'
+                } ${
+                  residentialStatusError
+                    ? 'border-rose-300 focus:ring-rose-500/20 focus:border-rose-500'
+                    : 'border-slate-200 focus:ring-blue-500/20 focus:border-[#2563EB]'
+                }`}
+              >
+                <option value="" disabled className="text-slate-400">
+                  Select Residential Status
+                </option>
+                <option value="Dayscholar" className="text-slate-900">Dayscholar</option>
+                <option value="Hosteler" className="text-slate-900">Hosteler</option>
+              </select>
+              {residentialStatusError && (
+                <p role="alert" className="text-[11px] font-semibold text-rose-600 px-1 pt-0.5">
+                  {residentialStatusError}
+                </p>
+              )}
             </div>
 
             <div className="space-y-1">

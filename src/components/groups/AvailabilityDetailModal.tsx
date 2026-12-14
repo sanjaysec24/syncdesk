@@ -2,9 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Clock, ExternalLink, MessageCircle, Phone, Search, Users, X } from 'lucide-react';
 import {
+  DayOfWeek,
   GroupEvaluatedMember,
-  GroupSmartAvailabilitySummary
+  GroupSmartAvailabilitySummary,
+  DAYS_OF_WEEK,
+  GROUP_PERIOD_SLOTS
 } from '../../utils/groupAvailability';
+import { TimetableSlotMeta } from '../../services/availabilityService';
 import { buildMemberProfilePath } from '../../utils/memberProfile';
 import { useUserProfilesMap } from '../../hooks/useUserProfilesMap';
 import { resolveNameByUid } from '../../utils/userDisplayName';
@@ -17,6 +21,7 @@ interface AvailabilityDetailModalProps {
   groupName: string;
   leaderId: string;
   summary: GroupSmartAvailabilitySummary;
+  selectedCell?: { day: DayOfWeek; slot: TimetableSlotMeta } | null;
   onClose: () => void;
 }
 
@@ -123,11 +128,31 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
   groupName,
   leaderId,
   summary,
+  selectedCell,
   onClose
 }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const [search, setSearch] = useState('');
+
+  const [activeDay, setActiveDay] = useState<DayOfWeek>(
+    selectedCell?.day || summary.currentDay || 'Monday'
+  );
+  const [activeSlotId, setActiveSlotId] = useState<string>(
+    selectedCell?.slot?.id || summary.currentSlot?.id || 'P1'
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (selectedCell) {
+      setActiveDay(selectedCell.day);
+      setActiveSlotId(selectedCell.slot.id);
+    } else if (summary.currentDay && summary.currentSlot) {
+      setActiveDay(summary.currentDay);
+      setActiveSlotId(summary.currentSlot.id);
+    }
+    setSearch('');
+  }, [isOpen, selectedCell, summary.currentDay, summary.currentSlot]);
 
   const handleOpenMemberProfile = (uid: string) => {
     onClose();
@@ -142,7 +167,6 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
 
   useEffect(() => {
     if (!isOpen) return;
-    setSearch('');
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -158,6 +182,12 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
 
   if (!isOpen) return null;
 
+  const currentSlotCell =
+    summary.matrix[activeDay]?.[activeSlotId] ||
+    summary.matrix['Monday']['P1'];
+
+  const slotMeta = GROUP_PERIOD_SLOTS.find(s => s.id === activeSlotId) || GROUP_PERIOD_SLOTS[0];
+
   const getMemberName = (m: GroupEvaluatedMember) =>
     resolveNameByUid(m.uid, profilesMap, m.name, 'User');
 
@@ -170,9 +200,9 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
     (m.employeeId || '').toLowerCase().includes(q) ||
     m.reason.toLowerCase().includes(q);
 
-  const freeList = summary.freeMembers.filter(matches);
-  const busyList = summary.busyMembers.filter(matches);
-  const awayList = summary.awayMembers.filter(matches);
+  const freeList = currentSlotCell.freeMembers.filter(matches);
+  const busyList = currentSlotCell.busyMembers.filter(matches);
+  const awayList = currentSlotCell.awayMembers.filter(matches);
 
   return (
     <div
@@ -183,23 +213,23 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-[28px] border border-slate-200 shadow-2xl w-full max-w-2xl my-auto overflow-hidden flex flex-col max-h-[88vh]"
+        className="bg-white rounded-[28px] border border-slate-200 shadow-2xl w-full max-w-2xl my-auto overflow-hidden flex flex-col max-h-[90vh]"
         onClick={e => e.stopPropagation()}
       >
         <div className="px-6 py-5 border-b border-slate-100 flex items-start justify-between gap-4 bg-gradient-to-r from-blue-50/80 to-indigo-50/70">
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-extrabold uppercase tracking-wider">
               <Clock className="w-3 h-3" />
-              <span>{summary.periodLabel}</span>
+              <span>{activeDay} • {slotMeta.id} ({slotMeta.timeRange})</span>
             </div>
             <h2
               id="smart-availability-modal-title"
               className="text-lg sm:text-xl font-black text-[#101B43] tracking-tight"
             >
-              {groupName} — Member Availability
+              {groupName} — Timetable Slot Inspection
             </h2>
             <p className="text-xs text-slate-600 font-medium">
-              {summary.statusHeadline} • {summary.formattedDateTime}
+              Strict group-only availability • {summary.formattedDateTime}
             </p>
           </div>
           <button
@@ -213,17 +243,56 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
         </div>
 
         <div className="px-6 py-3.5 border-b border-slate-100 bg-slate-50/60 space-y-3">
-          <div className="grid grid-cols-3 gap-2.5 text-center">
+          {/* Day & Slot Selectors */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider mr-1">Day:</span>
+              {DAYS_OF_WEEK.map(day => (
+                <button
+                  key={day}
+                  type="button"
+                  onClick={() => setActiveDay(day)}
+                  className={`px-3 py-1 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
+                    activeDay === day
+                      ? 'bg-[#2563EB] text-white shadow-xs'
+                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {day}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider mr-1">Period:</span>
+              {GROUP_PERIOD_SLOTS.map(slot => (
+                <button
+                  key={slot.id}
+                  type="button"
+                  onClick={() => setActiveSlotId(slot.id)}
+                  className={`px-3 py-1 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
+                    activeSlotId === slot.id
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {slot.id} ({slot.timeRange})
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5 text-center pt-1">
             <div className="rounded-xl bg-[#EBF7EE] border border-emerald-200/80 py-2 px-3">
               <div className="text-[10px] font-extrabold text-emerald-800 uppercase">Free</div>
               <div className="text-lg font-black text-[#16803D] tabular-nums">
-                {summary.isWithinScheduledHours ? summary.freeCount : 0}
+                {currentSlotCell.freeCount}
               </div>
             </div>
             <div className="rounded-xl bg-[#FDF2F2] border border-rose-200/80 py-2 px-3">
-              <div className="text-[10px] font-extrabold text-rose-800 uppercase">Busy</div>
+              <div className="text-[10px] font-extrabold text-rose-800 uppercase">Busy / Class</div>
               <div className="text-lg font-black text-[#D92D35] tabular-nums">
-                {summary.busyCount}
+                {currentSlotCell.busyCount}
               </div>
             </div>
             <div className="rounded-xl bg-white border border-slate-200 py-2 px-3">
@@ -231,7 +300,7 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
                 Away / Offline
               </div>
               <div className="text-lg font-black text-slate-800 tabular-nums">
-                {summary.awayCount}
+                {currentSlotCell.awayCount}
               </div>
             </div>
           </div>
@@ -266,9 +335,7 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
                 </h3>
                 {freeList.length === 0 ? (
                   <p className="text-xs text-slate-500 bg-slate-50 rounded-xl p-3 border border-slate-100">
-                    {summary.isWithinScheduledHours
-                      ? 'No group members are currently free and online in this period.'
-                      : 'Free period counts apply only during active Mon–Sat timetable slots.'}
+                    No group members are free during {activeDay} {activeSlotId}.
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -293,7 +360,7 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
                 </h3>
                 {busyList.length === 0 ? (
                   <p className="text-xs text-slate-500 bg-slate-50 rounded-xl p-3 border border-slate-100">
-                    No group members are marked busy or in class right now.
+                    No group members are busy or in class during {activeDay} {activeSlotId}.
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -304,7 +371,7 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
                         displayName={getMemberName(m)}
                         isLeader={m.uid === leaderId}
                         badgeStyle="bg-rose-50 text-rose-700 border-rose-200"
-                        badgeText="Busy"
+                        badgeText="Busy / Class"
                         onOpenProfile={handleOpenMemberProfile}
                       />
                     ))}
@@ -312,15 +379,11 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
                 )}
               </section>
 
-              <section className="space-y-2.5">
-                <h3 className="text-xs font-black text-slate-600 uppercase tracking-wider">
-                  <span>Away / Offline / Unavailable ({awayList.length})</span>
-                </h3>
-                {awayList.length === 0 ? (
-                  <p className="text-xs text-slate-500 bg-slate-50 rounded-xl p-3 border border-slate-100">
-                    All group members have active timetable & presence records.
-                  </p>
-                ) : (
+              {awayList.length > 0 && (
+                <section className="space-y-2.5">
+                  <h3 className="text-xs font-black text-slate-700 uppercase tracking-wider">
+                    <span>Away / Offline / Timetable Pending ({awayList.length})</span>
+                  </h3>
                   <div className="space-y-2">
                     {awayList.map(m => (
                       <MemberContactRow
@@ -334,8 +397,8 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
                       />
                     ))}
                   </div>
-                )}
-              </section>
+                </section>
+              )}
             </>
           )}
         </div>

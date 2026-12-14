@@ -33,8 +33,10 @@ export const StudentRegisterPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [department, setDepartment] = useState('');
   const [academicYear, setAcademicYear] = useState('');
+  const [residentialStatus, setResidentialStatus] = useState('');
   const [departmentError, setDepartmentError] = useState('');
   const [academicYearError, setAcademicYearError] = useState('');
+  const [residentialStatusError, setResidentialStatusError] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -50,12 +52,16 @@ export const StudentRegisterPage: React.FC = () => {
 
     const missingDept = !department.trim();
     const missingYear = !academicYear.trim();
+    const missingResidential = !residentialStatus.trim();
 
     if (missingDept) {
       setDepartmentError('Please select your department.');
     }
     if (missingYear) {
       setAcademicYearError('Please select your academic year.');
+    }
+    if (missingResidential) {
+      setResidentialStatusError('Please select your residential status.');
     }
 
     if (!regNumber || !fullName.trim() || !email || !password || !confirmPassword) {
@@ -69,7 +75,7 @@ export const StudentRegisterPage: React.FC = () => {
       return;
     }
 
-    if (missingDept || missingYear) {
+    if (missingDept || missingYear || missingResidential) {
       return;
     }
 
@@ -83,7 +89,8 @@ export const StudentRegisterPage: React.FC = () => {
       await register(regNumber, email, password, cleanFullName, 'student', {
         fullName: cleanFullName,
         department,
-        year: academicYear
+        year: academicYear,
+        residentialStatus
       });
       navigate('/verify-email');
     } catch (err: any) {
@@ -136,7 +143,7 @@ export const StudentRegisterPage: React.FC = () => {
                   type="text"
                   value={regNumber}
                   onChange={e => setRegNumber(e.target.value)}
-                  placeholder="e.g. 212301045"
+                  placeholder="e.g. 212224230241"
                   required
                   className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
                 />
@@ -153,7 +160,7 @@ export const StudentRegisterPage: React.FC = () => {
                   type="text"
                   value={fullName}
                   onChange={e => setFullName(e.target.value)}
-                  placeholder="e.g. Sanjay Kumar S"
+                  placeholder="e.g. Iniyazh S"
                   required
                   className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
                 />
@@ -239,6 +246,43 @@ export const StudentRegisterPage: React.FC = () => {
                   </p>
                 )}
               </div>
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="student-residential-status"
+                className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider px-1"
+              >
+                Residential Status
+              </label>
+              <select
+                id="student-residential-status"
+                value={residentialStatus}
+                onChange={e => {
+                  setResidentialStatus(e.target.value);
+                  if (e.target.value) setResidentialStatusError('');
+                }}
+                aria-required="true"
+                aria-invalid={Boolean(residentialStatusError)}
+                className={`w-full bg-slate-50 border rounded-2xl py-3.5 px-4 text-sm font-medium focus:outline-none focus:ring-2 cursor-pointer truncate ${
+                  residentialStatus ? 'text-slate-900' : 'text-slate-400'
+                } ${
+                  residentialStatusError
+                    ? 'border-rose-300 focus:ring-rose-500/20 focus:border-rose-500'
+                    : 'border-slate-200 focus:ring-blue-500/20 focus:border-[#2563EB]'
+                }`}
+              >
+                <option value="" disabled className="text-slate-400">
+                  Select Residential Status
+                </option>
+                <option value="Dayscholar" className="text-slate-900">Dayscholar</option>
+                <option value="Hosteler" className="text-slate-900">Hosteler</option>
+              </select>
+              {residentialStatusError && (
+                <p role="alert" className="text-[11px] font-semibold text-rose-600 px-1 pt-0.5">
+                  {residentialStatusError}
+                </p>
+              )}
             </div>
 
             <div className="space-y-1">

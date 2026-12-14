@@ -116,6 +116,7 @@ interface ProfileDraft {
   department: string;
   year: string;
   designation: string;
+  residentialStatus: string;
   phone: string;
   whatsappNumber: string;
   linkedinUrl: string;
@@ -131,6 +132,7 @@ const buildDraftFromUser = (user: User): ProfileDraft => ({
   department: user.department || 'Computer Science & Engineering',
   year: user.year || '3rd Year',
   designation: user.designation || 'Assistant Professor',
+  residentialStatus: user.residentialStatus || '',
   phone: user.phone || '',
   whatsappNumber: user.whatsappNumber ?? user.phone ?? '',
   linkedinUrl: user.linkedinUrl || '',
@@ -416,6 +418,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
         fullName: cleanName,
         name: cleanName,
         department: draft.department.trim(),
+        residentialStatus: draft.residentialStatus.trim(),
         ...(isFaculty
           ? { designation: draft.designation.trim() }
           : { year: draft.year.trim() }),
@@ -1120,6 +1123,24 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
                     </div>
                   )}
 
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="prof-residential">
+                      Residential Status
+                    </label>
+                    <select
+                      id="prof-residential"
+                      value={draft.residentialStatus}
+                      onChange={e => setDraft(prev => ({ ...prev, residentialStatus: e.target.value }))}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB] cursor-pointer"
+                    >
+                      <option value="" disabled className="text-slate-400">
+                        Select Residential Status
+                      </option>
+                      <option value="Dayscholar" className="text-slate-900">Dayscholar</option>
+                      <option value="Hosteler" className="text-slate-900">Hosteler</option>
+                    </select>
+                  </div>
+
                   {/* Read-only Email */}
                   <div>
                     <div className="flex items-center justify-between mb-1">
@@ -1236,6 +1257,16 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
                     </dt>
                     <dd className="text-xs sm:text-sm font-semibold text-slate-800 text-right">
                       {(isFaculty ? profileUser.designation : profileUser.year) || 'Not specified'}
+                    </dd>
+                  </div>
+
+                  <div className="flex items-start justify-between gap-3">
+                    <dt className="text-xs font-medium text-slate-500 flex items-center gap-1.5 shrink-0">
+                      <IdCard className="w-3.5 h-3.5 text-slate-400" />
+                      <span>Residential Status</span>
+                    </dt>
+                    <dd className="text-xs sm:text-sm font-semibold text-slate-800 text-right">
+                      {profileUser.residentialStatus || 'Not specified'}
                     </dd>
                   </div>
 

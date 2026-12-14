@@ -3,8 +3,8 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { auth } from '../lib/firebase';
 import { deskService, groupService, membershipService } from '../services';
-import type { MemberAvailabilityRecord } from '../services/availabilityService';
-import { GroupAnnouncement, GroupTeam, User } from '../types';
+import type { MemberAvailabilityRecord, TimetableSlotMeta } from '../services/availabilityService';
+import { GroupAnnouncement, GroupTeam, User, DayOfWeek } from '../types';
 import {
   canInviteMembersToGroup,
   canManageGroup,
@@ -92,6 +92,10 @@ export const GroupWorkspacePage: React.FC = () => {
   const [overviewAnnouncements, setOverviewAnnouncements] = useState<GroupAnnouncement[]>([]);
   const [activeTab, setActiveTab] = useState<GroupTab>('overview');
   const [availabilityModalOpen, setAvailabilityModalOpen] = useState(false);
+  const [selectedAvailabilityCell, setSelectedAvailabilityCell] = useState<{
+    day: DayOfWeek;
+    slot: TimetableSlotMeta;
+  } | null>(null);
   const [addMembersModalOpen, setAddMembersModalOpen] = useState(false);
   const [joiningGroup, setJoiningGroup] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{
@@ -566,7 +570,10 @@ export const GroupWorkspacePage: React.FC = () => {
               loading={availabilityLoading}
               error={availabilityError}
               onRetry={() => setAvailabilityRetryNonce(n => n + 1)}
-              onOpenModal={() => setAvailabilityModalOpen(true)}
+              onSelectCell={(day, slot) => {
+                setSelectedAvailabilityCell({ day, slot });
+                setAvailabilityModalOpen(true);
+              }}
             />
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -804,7 +811,11 @@ export const GroupWorkspacePage: React.FC = () => {
         groupName={group.name}
         leaderId={group.leaderId}
         summary={smartAvailability}
-        onClose={() => setAvailabilityModalOpen(false)}
+        selectedCell={selectedAvailabilityCell}
+        onClose={() => {
+          setAvailabilityModalOpen(false);
+          setSelectedAvailabilityCell(null);
+        }}
       />
 
       <AddGroupMembersModal

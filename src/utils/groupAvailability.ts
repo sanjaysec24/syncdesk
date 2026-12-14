@@ -1,10 +1,10 @@
 import {
-  DayOfWeek,
   FacultyPeriodId,
   PeriodSlot,
   Role,
   User
 } from '../types';
+import type { DayOfWeek } from '../types';
 import type {
   CurrentPeriodInfo,
   MemberAvailabilityRecord,
@@ -13,37 +13,48 @@ import type {
 import { normalizeTelPhone, normalizeWhatsAppUrl } from './groupGovernance';
 import { resolveUserDisplayName } from './userDisplayName';
 
+export type { DayOfWeek };
+
 export const ACTIVE_PRESENCE_WINDOW_MS = 5 * 60 * 1000;
 
 export const GROUP_PERIOD_SLOTS: TimetableSlotMeta[] = [
   {
     id: 'P1',
-    label: 'Slot 1',
+    label: 'P1',
     timeRange: '8:00 AM – 9:30 AM',
     startMin: 8 * 60,
     endMin: 9 * 60 + 30
   },
   {
     id: 'P2',
-    label: 'Slot 2',
+    label: 'P2',
     timeRange: '9:45 AM – 11:15 AM',
     startMin: 9 * 60 + 45,
     endMin: 11 * 60 + 15
   },
   {
     id: 'P3',
-    label: 'Slot 3',
+    label: 'P3',
     timeRange: '1:15 PM – 2:45 PM',
     startMin: 13 * 60 + 15,
     endMin: 14 * 60 + 45
   },
   {
     id: 'P4',
-    label: 'Slot 4',
+    label: 'P4',
     timeRange: '3:00 PM – 4:30 PM',
     startMin: 15 * 60,
     endMin: 16 * 60 + 30
   }
+];
+
+export const DAYS_OF_WEEK: DayOfWeek[] = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday'
 ];
 
 const JS_DAY_TO_DAY_OF_WEEK: Record<number, DayOfWeek> = {
@@ -105,6 +116,22 @@ export interface GroupEvaluatedMember {
   displayPhone: string | null;
 }
 
+export interface SlotAvailabilityCell {
+  day: DayOfWeek;
+  slotId: string;
+  slotLabel: string;
+  timeRange: string;
+  freeCount: number;
+  busyCount: number;
+  awayCount: number;
+  freeMembers: GroupEvaluatedMember[];
+  busyMembers: GroupEvaluatedMember[];
+  awayMembers: GroupEvaluatedMember[];
+  allMembers: GroupEvaluatedMember[];
+}
+
+export type WeeklyTimetableMatrix = Record<string, Record<string, SlotAvailabilityCell>>;
+
 export interface GroupSmartAvailabilitySummary {
   isWithinScheduledHours: boolean;
   statusHeadline: string;
@@ -120,6 +147,9 @@ export interface GroupSmartAvailabilitySummary {
   busyMembers: GroupEvaluatedMember[];
   awayMembers: GroupEvaluatedMember[];
   allMembers: GroupEvaluatedMember[];
+  matrix: WeeklyTimetableMatrix;
+  days: DayOfWeek[];
+  slots: TimetableSlotMeta[];
 }
 
 const parseTimeTokenToMinutes = (token: string): number | null => {
@@ -266,10 +296,12 @@ const formatExplicitBusyStatus = (status: User['status']): string => {
   return 'Live status set to Busy';
 };
 
-const evaluateGroupMember = (
+export const evaluateGroupMemberForSlot = (
   record: MemberAvailabilityRecord,
-  currentInfo: CurrentPeriodInfo,
-  nowMs: number
+  day: DayOfWeek,
+  slot: TimetableSlotMeta,
+  nowMs: number,
+  isCurrentSlot: boolean
 ): GroupEvaluatedMember => {
   const user = record.user;
   const role: Role = user?.role || record.fallbackRole || 'student';
@@ -313,44 +345,8 @@ const evaluateGroupMember = (
   const isExplicitBusy =
     liveUserStatus === 'busy' || liveUserStatus === 'in-class' || liveUserStatus === 'in-lab';
 
-  // Outside scheduled college periods (e.g., Sunday, lunch, after 4:30 PM, before 8:00 AM)
-  if (!currentInfo.currentDay || !currentInfo.currentSlot) {
-    if (isExplicitBusy) {
-      return {
-        ...baseMember,
-        category: 'busy',
-        hasTimetable: Boolean(user.timetableSubmitted || user.timetableCompleted || record.timetable),
-        reason: `Outside scheduled hours • ${formatExplicitBusyStatus(liveUserStatus)}`
-      };
-    }
+  const { hasTimetable, scheduledBusyReason } = inspectTimetableForSlot(record, day, slot);
 
-    if (!presenceOnline || liveUserStatus === 'offline') {
-      return {
-        ...baseMember,
-        category: 'away',
-        hasTimetable: Boolean(user.timetableSubmitted || user.timetableCompleted || record.timetable),
-        reason: 'Outside scheduled hours • Offline / inactive'
-      };
-    }
-
-    return {
-      ...baseMember,
-      category: 'away',
-      hasTimetable: Boolean(user.timetableSubmitted || user.timetableCompleted || record.timetable),
-      reason: !currentInfo.currentDay
-        ? 'Outside scheduled hours (Sunday)'
-        : 'Outside scheduled period hours'
-    };
-  }
-
-  const { hasTimetable, scheduledBusyReason } = inspectTimetableForSlot(
-    record,
-    currentInfo.currentDay,
-    currentInfo.currentSlot
-  );
-
-  // Strict Free / Busy / Away-Offline-Unavailable classification:
-  // 1) Scheduled class or explicit busy status => BUSY
   if (scheduledBusyReason) {
     return {
       ...baseMember,
@@ -360,7 +356,7 @@ const evaluateGroupMember = (
     };
   }
 
-  if (isExplicitBusy) {
+  if (isExplicitBusy && isCurrentSlot) {
     return {
       ...baseMember,
       category: 'busy',
@@ -369,37 +365,30 @@ const evaluateGroupMember = (
     };
   }
 
-  // 2) Missing/unsubmitted timetable => UNAVAILABLE (never default to Free)
   if (!hasTimetable) {
     return {
       ...baseMember,
       category: 'away',
       hasTimetable: false,
-      reason: record.timetableError
-        ? 'Timetable unavailable'
-        : 'Timetable not submitted'
+      reason: record.timetableError ? 'Timetable unavailable' : 'Timetable not submitted'
     };
   }
 
-  // 3) Offline or stale/missing heartbeat => AWAY / OFFLINE
-  if (liveUserStatus === 'offline' || !presenceOnline) {
+  if (isCurrentSlot && (liveUserStatus === 'offline' || !presenceOnline)) {
     return {
       ...baseMember,
       category: 'away',
       hasTimetable: true,
       reason:
-        liveUserStatus === 'offline'
-          ? 'Live status set to Offline'
-          : 'Offline / inactive presence'
+        liveUserStatus === 'offline' ? 'Live status set to Offline' : 'Offline / inactive presence'
     };
   }
 
-  // 4) Active period + valid timetable with no class + active heartbeat + Free status => FREE
   return {
     ...baseMember,
     category: 'free',
     hasTimetable: true,
-    reason: `Free during ${currentInfo.currentSlot.id} • Online`
+    reason: isCurrentSlot ? `Free during ${slot.id} • Online` : `Free in timetable (${slot.id})`
   };
 };
 
@@ -418,7 +407,6 @@ export const computeGroupSmartAvailability = (
     }
   });
 
-  // Guarantee strict 1:1 evaluation of ONLY the group's members (and total === uniqueMemberIds.length)
   const scopedRecords: MemberAvailabilityRecord[] = uniqueMemberIds.map(
     uid =>
       recordByUid.get(uid) || {
@@ -439,10 +427,46 @@ export const computeGroupSmartAvailability = (
   const nowMs = now.getTime();
   const isWithinScheduledHours = Boolean(currentInfo.currentDay && currentInfo.currentSlot);
 
-  const evaluated = scopedRecords.map(rec => evaluateGroupMember(rec, currentInfo, nowMs));
-  const freeMembers = evaluated.filter(m => m.category === 'free');
-  const busyMembers = evaluated.filter(m => m.category === 'busy');
-  const awayMembers = evaluated.filter(m => m.category === 'away');
+  const matrix: WeeklyTimetableMatrix = {};
+
+  DAYS_OF_WEEK.forEach(day => {
+    matrix[day] = {};
+    GROUP_PERIOD_SLOTS.forEach(slot => {
+      const isCurrentSlotCell =
+        currentInfo.currentDay === day && currentInfo.currentSlot?.id === slot.id;
+
+      const evaluatedSlot = scopedRecords.map(rec =>
+        evaluateGroupMemberForSlot(rec, day, slot, nowMs, isCurrentSlotCell)
+      );
+      const freeM = evaluatedSlot.filter(m => m.category === 'free');
+      const busyM = evaluatedSlot.filter(m => m.category === 'busy');
+      const awayM = evaluatedSlot.filter(m => m.category === 'away');
+
+      matrix[day][slot.id] = {
+        day,
+        slotId: slot.id,
+        slotLabel: slot.label,
+        timeRange: slot.timeRange,
+        freeCount: freeM.length,
+        busyCount: busyM.length,
+        awayCount: awayM.length,
+        freeMembers: freeM,
+        busyMembers: busyM,
+        awayMembers: awayM,
+        allMembers: evaluatedSlot
+      };
+    });
+  });
+
+  const activeCell =
+    currentInfo.currentDay && currentInfo.currentSlot
+      ? matrix[currentInfo.currentDay]?.[currentInfo.currentSlot.id]
+      : matrix['Monday']?.['P1'];
+
+  const freeMembers = activeCell ? activeCell.freeMembers : [];
+  const busyMembers = activeCell ? activeCell.busyMembers : [];
+  const awayMembers = activeCell ? activeCell.awayMembers : [];
+  const evaluated = activeCell ? activeCell.allMembers : [];
 
   const periodLabel = isWithinScheduledHours
     ? `${currentInfo.currentDay} • ${currentInfo.currentSlot!.id} (${currentInfo.currentSlot!.timeRange})`
@@ -456,7 +480,7 @@ export const computeGroupSmartAvailability = (
       statusHeadline = 'No group members yet';
     } else if (freeMembers.length > 0) {
       statusHeadline = `${freeMembers.length} of ${uniqueMemberIds.length} member${
-        uniqueMemberIds.length === 1 ? '' : 's'
+        uniqueManagerOrPlural(uniqueMemberIds.length)
       } free now`;
     } else if (busyMembers.length > 0) {
       statusHeadline = `All ${busyMembers.length} scheduled member${
@@ -475,13 +499,19 @@ export const computeGroupSmartAvailability = (
     currentDay: currentInfo.currentDay,
     currentSlot: currentInfo.currentSlot,
     totalMembers: uniqueMemberIds.length,
-    freeCount: freeMembers.length,
-    busyCount: busyMembers.length,
-    awayCount: awayMembers.length,
+    freeCount: activeCell ? activeCell.freeCount : 0,
+    busyCount: activeCell ? activeCell.busyCount : 0,
+    awayCount: activeCell ? activeCell.awayCount : 0,
     freeMembers,
     busyMembers,
     awayMembers,
-    allMembers: evaluated
+    allMembers: evaluated,
+    matrix,
+    days: DAYS_OF_WEEK,
+    slots: GROUP_PERIOD_SLOTS
   };
 };
 
+function uniqueManagerOrPlural(count: number): string {
+  return count === 1 ? '' : 's';
+}

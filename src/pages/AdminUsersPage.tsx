@@ -745,6 +745,10 @@ export const AdminUsersPage: React.FC = () => {
                     <span className="font-bold text-[#14264B]">{activeSelectedUser.designation}</span>
                   </div>
                 )}
+                <div className="flex justify-between py-1 border-b border-slate-200/60">
+                  <span className="text-slate-500 font-medium">Residential Status</span>
+                  <span className="font-bold text-[#14264B]">{activeSelectedUser.residentialStatus || '—'}</span>
+                </div>
                 <div className="flex justify-between py-1">
                   <span className="text-slate-500 font-medium">Verification Status</span>
                   <span className={`font-bold ${activeSelectedUser.emailVerified ? 'text-emerald-600' : 'text-amber-600'}`}>

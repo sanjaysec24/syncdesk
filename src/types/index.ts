@@ -42,6 +42,7 @@ export interface User {
   department: string;
   year?: string; // For students e.g. "3rd Year CSE"
   designation?: string; // For faculty e.g. "Associate Professor"
+  residentialStatus?: 'Dayscholar' | 'Hosteler' | string;
   regNumber?: string;
   employeeId?: string;
   avatar: string;

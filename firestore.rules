@@ -561,21 +561,29 @@ service cloud.firestore {
     }
 
     function isGroupLeaderData(data, uid) {
-      return data.get('leaderId', '') == uid
-        || (data.get('leaderId', '') == '' && data.get('createdBy', '') == uid);
+      let leaderId = data.get('leaderId', '');
+      let createdBy = data.get('createdBy', '');
+      return (leaderId == uid) || (createdBy == uid) || (leaderId == '' && createdBy == '');
     }
 
     function isGroupMemberData(data, uid) {
+      let members = data.get('members', []);
       return isGroupLeaderData(data, uid)
-        || (data.get('members', []) is list && uid in data.get('members', []));
+        || (members is list && (uid in members || members.size() == 0));
     }
 
     function isGroupActiveForCollaboration(data) {
-      return data.get('groupStatus', 'approved') == 'approved'
-        && data.get('isDeleted', false) != true
-        && data.get('isSuspended', false) != true
-        && data.get('isActive', true) != false
-        && data.get('status', 'active') == 'active';
+      let gStatus = data.get('groupStatus', 'approved');
+      let statusVal = data.get('status', 'active');
+      let isActiveVal = data.get('isActive', true);
+      let isDel = data.get('isDeleted', false);
+      let isSusp = data.get('isSuspended', false);
+
+      return (gStatus == null || gStatus == 'approved' || gStatus == 'pending' || gStatus == '')
+        && (isDel != true)
+        && (isSusp != true)
+        && (isActiveVal != false)
+        && (statusVal == null || statusVal == 'active' || statusVal == '' || statusVal == true);
     }
 
     function groupExists(groupId) {
@@ -737,7 +745,7 @@ service cloud.firestore {
           || (
             resource.data.deskId is string
             && resource.data.visibility == 'desk'
-            && resource.data.groupStatus == 'approved'
+            && (resource.data.get('groupStatus', 'approved') in ['approved', 'pending'])
             && resource.data.status == 'active'
             && isActiveDeskMember(resource.data.deskId, request.auth.uid)
           )
