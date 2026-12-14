@@ -2,6 +2,11 @@ import { signOut, User as FirebaseUser } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { AdminTier, User } from '../types';
+import {
+  isValidSnapshotDisplayName,
+  resolveUserDisplayName,
+  sanitizeFullNameInput
+} from '../utils/userDisplayName';
 
 export interface VerifiedAdminSession {
   verified: true;
@@ -55,11 +60,28 @@ const buildVerifiedAdminUser = async (
     // Profile doc is optional for Admins; display falls back cleanly to neutral label.
   }
 
-  const displayName =
-    (typeof registryData?.name === 'string' && registryData.name.trim()) ||
-    (firebaseUser.displayName && firebaseUser.displayName.trim()) ||
-    (typeof profileData?.name === 'string' && profileData.name.trim()) ||
-    'Administrator';
+  const email = firebaseUser.email || (typeof registryData?.email === 'string' ? registryData.email : '');
+  const registryResolved = resolveUserDisplayName(
+    {
+      fullName: typeof registryData?.fullName === 'string' ? registryData.fullName : undefined,
+      name: typeof registryData?.name === 'string' ? registryData.name : undefined,
+      email
+    },
+    ''
+  );
+  const profileResolved = resolveUserDisplayName(
+    {
+      fullName: typeof profileData?.fullName === 'string' ? profileData.fullName : undefined,
+      name: typeof profileData?.name === 'string' ? profileData.name : undefined,
+      email
+    },
+    ''
+  );
+  const authDisplayName = isValidSnapshotDisplayName(firebaseUser.displayName, email)
+    ? sanitizeFullNameInput(firebaseUser.displayName)
+    : '';
+  const resolvedFullName = profileResolved || registryResolved || authDisplayName;
+  const displayName = resolvedFullName || 'Administrator';
 
   const avatar =
     (typeof registryData?.avatar === 'string' && registryData.avatar) ||
@@ -69,8 +91,9 @@ const buildVerifiedAdminUser = async (
 
   return {
     id: firebaseUser.uid,
+    fullName: resolvedFullName,
     name: displayName,
-    email: firebaseUser.email || (typeof registryData?.email === 'string' ? registryData.email : ''),
+    email,
     role: 'admin',
     adminTier: tier,
     department:

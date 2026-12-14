@@ -21,6 +21,11 @@ import { useApp } from '../context/AppContext';
 import { userService } from '../services/userService';
 import { isUserAccountDeactivated } from '../utils/adminGovernance';
 import { buildMemberProfilePath } from '../utils/memberProfile';
+import {
+  getDisplayNameInitials,
+  matchesUserDisplayNameQuery,
+  resolveUserDisplayName
+} from '../utils/userDisplayName';
 import { User } from '../types';
 import { AdminLayout } from '../components/admin/AdminLayout';
 
@@ -130,13 +135,12 @@ export const AdminUsersPage: React.FC = () => {
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return currentTabUsers.filter(u => {
-      const name = (u.name || '').toLowerCase();
       const email = (u.email || '').toLowerCase();
       const regNo = (u.regNumber || '').toLowerCase();
       const empId = (u.employeeId || '').toLowerCase();
       const dept = (u.department || '').toLowerCase();
 
-      if (q && !name.includes(q) && !email.includes(q) && !regNo.includes(q) && !empId.includes(q)) {
+      if (q && !matchesUserDisplayNameQuery(u, q) && !email.includes(q) && !regNo.includes(q) && !empId.includes(q)) {
         return false;
       }
 
@@ -178,12 +182,15 @@ export const AdminUsersPage: React.FC = () => {
     setSavingGovernance(true);
     setActionBanner(null);
 
+    const targetName = resolveUserDisplayName(target, 'User');
+    const adminName = resolveUserDisplayName(currentUser, 'Administrator');
+
     try {
       await userService.adminUpdateUserGovernance({
         uid: target.id,
-        userName: target.name || target.email || 'User',
+        userName: targetName,
         adminUid: auth.currentUser?.uid || currentUser.id,
-        adminName: currentUser.name || 'Administrator',
+        adminName,
         accountStatus: nextStatus
       });
       setConfirmDeactivateOpen(false);
@@ -191,8 +198,8 @@ export const AdminUsersPage: React.FC = () => {
         type: 'success',
         text:
           nextStatus === 'deactivated'
-            ? `Deactivated account for ${target.name || target.email}. User is now signed out and blocked from signing in.`
-            : `Reactivated account for ${target.name || target.email}.`
+            ? `Deactivated account for ${targetName}. User is now signed out and blocked from signing in.`
+            : `Reactivated account for ${targetName}.`
       });
     } catch (err: any) {
       setActionBanner({
@@ -208,13 +215,15 @@ export const AdminUsersPage: React.FC = () => {
     if (savingGovernance) return;
     setSavingGovernance(true);
     setActionBanner(null);
+    const targetName = resolveUserDisplayName(target, 'User');
+    const adminName = resolveUserDisplayName(currentUser, 'Administrator');
 
     try {
       await userService.adminUpdateUserGovernance({
         uid: target.id,
-        userName: target.name || target.email || 'User',
+        userName: targetName,
         adminUid: auth.currentUser?.uid || currentUser.id,
-        adminName: currentUser.name || 'Administrator',
+        adminName,
         restrictions: {
           deskJoinRestricted: deskJoinRestrictedInput,
           messagingRestricted: messagingRestrictedInput,
@@ -225,8 +234,8 @@ export const AdminUsersPage: React.FC = () => {
         type: 'success',
         text:
           deskJoinRestrictedInput || messagingRestrictedInput
-            ? `Saved account restrictions for ${target.name || target.email}.`
-            : `Cleared all restrictions for ${target.name || target.email}.`
+            ? `Saved account restrictions for ${targetName}.`
+            : `Cleared all restrictions for ${targetName}.`
       });
     } catch (err: any) {
       setActionBanner({
@@ -486,6 +495,7 @@ export const AdminUsersPage: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredUsers.map(u => {
+                    const displayName = resolveUserDisplayName(u, 'User');
                     const identifier = activeTab === 'student' ? u.regNumber || '—' : u.employeeId || '—';
                     const isVerified = Boolean(u.emailVerified || u.profileCompleted);
                     const isDeactivated = isUserAccountDeactivated(u);
@@ -498,14 +508,14 @@ export const AdminUsersPage: React.FC = () => {
                         <td className="py-3.5 px-5">
                           <div className="flex items-center gap-3">
                             {u.avatar ? (
-                              <img src={u.avatar} alt={u.name} className="w-9 h-9 rounded-xl object-cover border" />
+                              <img src={u.avatar} alt={displayName} className="w-9 h-9 rounded-xl object-cover border" />
                             ) : (
                               <div className="w-9 h-9 rounded-xl bg-blue-100 text-[#2563EB] text-xs font-bold flex items-center justify-center">
-                                {(u.name || 'U')[0]?.toUpperCase()}
+                                {getDisplayNameInitials(displayName, 'U')}
                               </div>
                             )}
                             <div className="min-w-0">
-                              <div className="text-sm font-extrabold text-[#14264B] truncate">{u.name || 'Unnamed User'}</div>
+                              <div className="text-sm font-extrabold text-[#14264B] truncate">{displayName}</div>
                               <div className="text-xs text-slate-500 truncate">{u.email || 'No email'}</div>
                             </div>
                           </div>
@@ -576,6 +586,7 @@ export const AdminUsersPage: React.FC = () => {
             {/* Mobile & Tablet Cards */}
             <div className="lg:hidden space-y-3">
               {filteredUsers.map(u => {
+                const displayName = resolveUserDisplayName(u, 'User');
                 const identifier = activeTab === 'student' ? u.regNumber || '—' : u.employeeId || '—';
                 const isVerified = Boolean(u.emailVerified || u.profileCompleted);
                 const isDeactivated = isUserAccountDeactivated(u);
@@ -588,14 +599,14 @@ export const AdminUsersPage: React.FC = () => {
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         {u.avatar ? (
-                          <img src={u.avatar} alt={u.name} className="w-10 h-10 rounded-xl object-cover border" />
+                          <img src={u.avatar} alt={displayName} className="w-10 h-10 rounded-xl object-cover border" />
                         ) : (
                           <div className="w-10 h-10 rounded-xl bg-blue-100 text-[#2563EB] text-xs font-bold flex items-center justify-center">
-                            {(u.name || 'U')[0]?.toUpperCase()}
+                            {getDisplayNameInitials(displayName, 'U')}
                           </div>
                         )}
                         <div className="min-w-0">
-                          <h4 className="text-sm font-extrabold text-[#14264B] truncate">{u.name || 'Unnamed User'}</h4>
+                          <h4 className="text-sm font-extrabold text-[#14264B] truncate">{displayName}</h4>
                           <p className="text-xs text-slate-500 truncate">{u.email}</p>
                         </div>
                       </div>
@@ -671,32 +682,37 @@ export const AdminUsersPage: React.FC = () => {
             </div>
 
             <div className="py-6 space-y-5">
-              <div className="text-center space-y-3">
-                {activeSelectedUser.avatar ? (
-                  <img src={activeSelectedUser.avatar} alt={activeSelectedUser.name} className="w-20 h-20 rounded-2xl object-cover border-2 border-white shadow-md mx-auto" />
-                ) : (
-                  <div className="w-20 h-20 rounded-2xl bg-[#2563EB] text-white text-2xl font-bold flex items-center justify-center mx-auto">
-                    {(activeSelectedUser.name || 'U')[0]?.toUpperCase()}
+              {(() => {
+                const selectedDisplayName = resolveUserDisplayName(activeSelectedUser, 'User');
+                return (
+                  <div className="text-center space-y-3">
+                    {activeSelectedUser.avatar ? (
+                      <img src={activeSelectedUser.avatar} alt={selectedDisplayName} className="w-20 h-20 rounded-2xl object-cover border-2 border-white shadow-md mx-auto" />
+                    ) : (
+                      <div className="w-20 h-20 rounded-2xl bg-[#2563EB] text-white text-2xl font-bold flex items-center justify-center mx-auto">
+                        {getDisplayNameInitials(selectedDisplayName, 'U')}
+                      </div>
+                    )}
+                    <div>
+                      <h4 className="text-lg font-extrabold text-[#14264B]">{selectedDisplayName}</h4>
+                      <div className="flex items-center justify-center gap-2 mt-1">
+                        <span className="inline-block px-3 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-blue-50 text-[#2563EB]">
+                          {activeSelectedUser.role}
+                        </span>
+                        <span
+                          className={`inline-block px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider ${
+                            isUserAccountDeactivated(activeSelectedUser)
+                              ? 'bg-rose-50 text-rose-700'
+                              : 'bg-emerald-50 text-emerald-700'
+                          }`}
+                        >
+                          {isUserAccountDeactivated(activeSelectedUser) ? 'Deactivated' : 'Active'}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                )}
-                <div>
-                  <h4 className="text-lg font-extrabold text-[#14264B]">{activeSelectedUser.name}</h4>
-                  <div className="flex items-center justify-center gap-2 mt-1">
-                    <span className="inline-block px-3 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-blue-50 text-[#2563EB]">
-                      {activeSelectedUser.role}
-                    </span>
-                    <span
-                      className={`inline-block px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider ${
-                        isUserAccountDeactivated(activeSelectedUser)
-                          ? 'bg-rose-50 text-rose-700'
-                          : 'bg-emerald-50 text-emerald-700'
-                      }`}
-                    >
-                      {isUserAccountDeactivated(activeSelectedUser) ? 'Deactivated' : 'Active'}
-                    </span>
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
 
               <div className="space-y-3 bg-slate-50 rounded-2xl p-4 border border-slate-100 text-xs">
                 <div className="flex justify-between py-1 border-b border-slate-200/60">

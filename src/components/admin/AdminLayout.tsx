@@ -19,6 +19,7 @@ import { useApp } from '../../context/AppContext';
 import { adminDashboardService } from '../../services';
 import { NotificationItem } from '../../types';
 import { BackButton } from '../common/BackButton';
+import { getDisplayNameInitials, resolveUserDisplayName } from '../../utils/userDisplayName';
 
 interface AdminLayoutProps {
   title: string;
@@ -64,13 +65,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ title, subtitle, child
 
   const isSuperAdmin = verifiedAdminTier === 'super_admin';
   const roleLabel = isSuperAdmin ? 'Super Admin' : 'Regular Admin';
-  const displayName = currentUser.name?.trim() || 'Administrator';
-  const initials = displayName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map(part => part[0]?.toUpperCase() || '')
-    .join('') || 'AD';
+  const displayName = resolveUserDisplayName(currentUser, 'Administrator');
+  const initials = getDisplayNameInitials(displayName, 'AD');
 
   const visibleNavItems = ADMIN_NAV_ITEMS.filter(item => !item.superAdminOnly || isSuperAdmin);
 

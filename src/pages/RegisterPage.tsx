@@ -6,6 +6,7 @@ import { PureBlissBackground } from '../components/welcome/PureBlissBackground';
 import { BackButton } from '../components/common/BackButton';
 import { User, Mail, Lock, Eye, EyeOff, ArrowRight, GraduationCap, UserCheck } from 'lucide-react';
 import { Role } from '../types';
+import { isValidFullNameInput, sanitizeFullNameInput } from '../utils/userDisplayName';
 
 export const RegisterPage: React.FC = () => {
   const { register } = useApp();
@@ -27,8 +28,14 @@ export const RegisterPage: React.FC = () => {
     e.preventDefault();
     setError('');
 
-    if (!username || !fullName || !email || !password || !confirmPassword) {
+    if (!username || !fullName.trim() || !email || !password || !confirmPassword) {
       setError('Please fill in all required fields.');
+      return;
+    }
+
+    const cleanFullName = sanitizeFullNameInput(fullName);
+    if (!isValidFullNameInput(cleanFullName)) {
+      setError('Please enter your actual full name rather than an email address or placeholder.');
       return;
     }
 
@@ -39,7 +46,9 @@ export const RegisterPage: React.FC = () => {
 
     setLoading(true);
     try {
-      await register(username, email, password, fullName, registerRole as Role);
+      await register(username, email, password, cleanFullName, registerRole as Role, {
+        fullName: cleanFullName
+      });
       navigate('/verify-email', { replace: true });
     } catch (err: any) {
       setError(err.message || 'Registration failed. Please try again.');

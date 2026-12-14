@@ -18,6 +18,7 @@ import {
 } from '../utils/groupGovernance';
 import { sanitizeCloudinaryFolder } from '../utils/cloudinaryMedia';
 import { formatFirestoreErrorMessage } from '../utils/firestoreError';
+import { resolveUserDisplayName } from '../utils/userDisplayName';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { BackButton } from '../components/common/BackButton';
@@ -287,7 +288,7 @@ export const GroupsPage: React.FC = () => {
     try {
       await groupService.createGroup(newGroup, activeUid, {
         uid: activeUid,
-        name: currentUser.name,
+        name: resolveUserDisplayName(currentUser, 'User'),
         avatar: currentUser.avatar,
         isAdmin
       });

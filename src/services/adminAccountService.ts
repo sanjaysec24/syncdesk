@@ -78,6 +78,7 @@ export const adminAccountService = {
       stripUndefinedDeep({
         uid: cleanUid,
         email: cleanEmail,
+        fullName: cleanName,
         name: cleanName,
         department: cleanDepartment,
         tier: payload.tier,
@@ -92,6 +93,7 @@ export const adminAccountService = {
       doc(db, 'users', cleanUid),
       stripUndefinedDeep({
         id: cleanUid,
+        fullName: cleanName,
         name: cleanName,
         email: cleanEmail,
         role: 'admin',

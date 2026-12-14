@@ -15,6 +15,7 @@ import { WorkspaceIntro } from '../components/common/WorkspaceIntro';
 import { CampusAnnouncementsStrip } from '../components/common/CampusAnnouncementsStrip';
 import { CoverBanner } from '../components/common/CoverBanner';
 import { DeskIconBadge } from '../components/admin/DeskIconBadge';
+import { resolveUserDisplayName } from '../utils/userDisplayName';
 import {
   AlertTriangle,
   ArrowRight,
@@ -347,7 +348,7 @@ export const FacultyDashboardPage: React.FC = () => {
         {/* Workspace Introduction */}
         <WorkspaceIntro
           title="Faculty Workspace"
-          userName={currentUser.name || auth.currentUser?.displayName || ''}
+          userName={resolveUserDisplayName(currentUser, 'User')}
           subtitle="Your academic workspace to manage desks, teaching schedules, and campus collaboration."
         />
 

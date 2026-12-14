@@ -16,6 +16,12 @@ import {
 import { computeGroupSmartAvailability } from '../utils/groupAvailability';
 import { buildMemberProfilePath } from '../utils/memberProfile';
 import { formatFirestoreErrorMessage } from '../utils/firestoreError';
+import { useUserProfilesMap } from '../hooks/useUserProfilesMap';
+import {
+  isValidSnapshotDisplayName,
+  resolveNameByUid,
+  resolveUserDisplayName
+} from '../utils/userDisplayName';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { BackButton } from '../components/common/BackButton';
@@ -217,6 +223,23 @@ export const GroupWorkspacePage: React.FC = () => {
     [memberUsers, group?.leaderId]
   );
 
+  const profileLookupUids = useMemo(
+    () => [group?.leaderId, group?.createdBy, ...(group?.members || [])],
+    [group?.leaderId, group?.createdBy, group?.members]
+  );
+  const profilesMap = useUserProfilesMap(profileLookupUids, memberUsers);
+
+  const leaderDisplayName = useMemo(
+    () =>
+      resolveNameByUid(
+        group?.leaderId || group?.createdBy,
+        profilesMap,
+        resolveUserDisplayName(leaderUser, ''),
+        'User'
+      ),
+    [group?.leaderId, group?.createdBy, profilesMap, leaderUser]
+  );
+
   const hasParentDeskAccess = useMemo(() => {
     if (isAdmin) return true;
     if (!resolvedDeskId) return false;
@@ -234,11 +257,11 @@ export const GroupWorkspacePage: React.FC = () => {
   const actor = useMemo(
     () => ({
       uid: activeUid,
-      name: currentUser.name || 'Member',
+      name: resolveUserDisplayName(currentUser, 'User'),
       avatar: currentUser.avatar || '',
       isAdmin
     }),
-    [activeUid, currentUser.name, currentUser.avatar, isAdmin]
+    [activeUid, currentUser, isAdmin]
   );
 
   const handleJoinOpenGroup = async () => {
@@ -412,7 +435,7 @@ export const GroupWorkspacePage: React.FC = () => {
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 font-semibold">
                 <span className="inline-flex items-center gap-1.5">
                   <Crown className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Leader: {leaderUser?.name || 'Group Leader'}</span>
+                  <span>Leader: {leaderDisplayName}</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Users className="w-3.5 h-3.5 text-blue-600" />
@@ -640,7 +663,11 @@ export const GroupWorkspacePage: React.FC = () => {
                 </div>
 
                 <div className="space-y-2.5">
-                  {smartAvailability.allMembers.slice(0, 6).map(m => (
+                  {smartAvailability.allMembers.slice(0, 6).map(m => {
+                    const memberName = isValidSnapshotDisplayName(m.name)
+                      ? m.name
+                      : resolveNameByUid(m.uid, profilesMap, m.name, 'User');
+                    return (
                     <button
                       key={m.uid}
                       type="button"
@@ -658,13 +685,13 @@ export const GroupWorkspacePage: React.FC = () => {
                       <div className="flex items-center gap-3 min-w-0">
                         <UserAvatar
                           src={m.avatar}
-                          name={m.name}
+                          name={memberName}
                           className="w-10 h-10 shrink-0"
                           roundedClassName="rounded-xl"
                         />
                         <div className="min-w-0">
                           <h4 className="font-extrabold text-slate-900 group-hover:text-[#2563EB] text-xs truncate transition-colors">
-                            {m.name}
+                            {memberName}
                           </h4>
                           <p className="text-[10px] text-slate-500 font-semibold truncate">
                             {(m.department || 'Campus').split(' ')[0]} • {m.role}
@@ -689,7 +716,8 @@ export const GroupWorkspacePage: React.FC = () => {
                         </span>
                       )}
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>

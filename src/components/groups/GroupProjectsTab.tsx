@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ExternalLink,
@@ -21,6 +21,8 @@ import {
   validateCloudinaryImageFile
 } from '../../utils/cloudinaryMedia';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
+import { useUserProfilesMap } from '../../hooks/useUserProfilesMap';
+import { resolveNameByUid } from '../../utils/userDisplayName';
 
 interface GroupProjectsTabProps {
   group: GroupTeam;
@@ -55,6 +57,9 @@ export const GroupProjectsTab: React.FC<GroupProjectsTabProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [retryNonce, setRetryNonce] = useState(0);
+
+  const creatorUids = useMemo(() => projects.map(p => p.createdBy), [projects]);
+  const profilesMap = useUserProfilesMap(creatorUids);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<GroupProject | null>(null);
@@ -349,7 +354,7 @@ export const GroupProjectsTab: React.FC<GroupProjectsTabProps> = ({
                 <div className="px-5 py-3.5 border-t border-slate-200/70 bg-white space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] text-slate-500 font-semibold">
-                      Shared by {project.createdByName}
+                      Shared by {resolveNameByUid(project.createdBy, profilesMap, project.createdByName, 'User')}
                     </span>
 
                     <div className="flex items-center gap-2">

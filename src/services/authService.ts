@@ -14,6 +14,7 @@ import { facultyOnboardingService } from './facultyOnboardingService';
 import { onboardingService } from './onboardingService';
 import { adminAuthService } from './adminAuthService';
 import { isUserAccountDeactivated } from '../utils/adminGovernance';
+import { isValidSnapshotDisplayName, sanitizeFullNameInput } from '../utils/userDisplayName';
 
 const pendingRegistrationByUid = new Map<string, Promise<User>>();
 
@@ -96,11 +97,15 @@ export const authService = {
       return resolved.user;
     }
 
-    // Recover missing /users/{uid} record safely without bypassing onboarding
+    // Recover missing /users/{uid} record safely without deriving a display name from email
     const now = new Date().toISOString();
+    const safeRecoveredFullName = isValidSnapshotDisplayName(cred.user.displayName, email)
+      ? sanitizeFullNameInput(cred.user.displayName)
+      : '';
     const recoveredUser: User = {
       id: cred.user.uid,
-      name: cred.user.displayName?.trim() || email.split('@')[0],
+      fullName: safeRecoveredFullName,
+      name: safeRecoveredFullName,
       email,
       role: resolvedRole === 'faculty' ? 'faculty' : 'student',
       department: '',
@@ -161,10 +166,15 @@ export const authService = {
     const finalizeRegistrationTask = (async (): Promise<User> => {
       const role = userData.role || 'student';
       const now = new Date().toISOString();
+      const enteredFullName = sanitizeFullNameInput(userData.fullName || userData.name);
+      if (!enteredFullName) {
+        throw new Error('Full Name is required to create your Sync Desk account.');
+      }
 
       const rawUser: User = {
         id: cred.user.uid,
-        name: userData.name || 'New User',
+        fullName: enteredFullName,
+        name: enteredFullName,
         email,
         role,
         department: userData.department || 'Computer Science & Engineering',

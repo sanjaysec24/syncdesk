@@ -2,6 +2,7 @@ import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { ActivityLogItem, GroupTeam, NotificationItem, Role } from '../types';
 import { isActiveOfficialDesk } from './deskService';
+import { isValidSnapshotDisplayName, sanitizeFullNameInput } from '../utils/userDisplayName';
 
 export interface UserRoleCounts {
   totalStudents: number;
@@ -308,15 +309,17 @@ export const adminDashboardService = {
                 ? rawCategory
                 : 'admin';
 
+            const candidateNames = [data?.userName, data?.adminName, data?.actorName];
+            const safeSnapshotName = candidateNames.find(name => isValidSnapshotDisplayName(name));
+
             return {
               sortMs,
               item: {
                 id: d.id,
-                userName:
-                  (typeof data?.userName === 'string' && data.userName.trim()) ||
-                  (typeof data?.adminName === 'string' && data.adminName.trim()) ||
-                  (typeof data?.actorName === 'string' && data.actorName.trim()) ||
-                  'Administrator',
+                actorUid: typeof data?.actorUid === 'string' ? data.actorUid : '',
+                userName: safeSnapshotName
+                  ? sanitizeFullNameInput(String(safeSnapshotName))
+                  : 'Administrator',
                 userAvatar: typeof data?.userAvatar === 'string' ? data.userAvatar : '',
                 action: (typeof data?.action === 'string' && data.action.trim()) || 'Administrative action',
                 target: typeof data?.target === 'string' ? data.target : '',

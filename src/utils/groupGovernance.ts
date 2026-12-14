@@ -1,5 +1,6 @@
 import { GroupTeam, User } from '../types';
 import { isUserAccountDeactivated } from './adminGovernance';
+import { matchesUserDisplayNameQuery, resolveUserDisplayName } from './userDisplayName';
 
 export const getGroupParentDeskId = (group: Partial<GroupTeam> | null | undefined): string => {
   if (!group) return '';
@@ -156,9 +157,9 @@ export const getEligibleDeskMembersForGroup = (
       if (isUserAccountDeactivated(user)) return false;
       if (!query) return true;
 
+      if (matchesUserDisplayNameQuery(user, query)) return true;
+
       const haystack = [
-        user.name,
-        user.email,
         user.department,
         user.regNumber,
         user.employeeId,
@@ -171,7 +172,9 @@ export const getEligibleDeskMembersForGroup = (
 
       return haystack.includes(query);
     })
-    .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    .sort((a, b) =>
+      resolveUserDisplayName(a, 'User').localeCompare(resolveUserDisplayName(b, 'User'))
+    );
 };
 
 export const isSafeExternalUrl = (value: string | undefined | null): boolean => {

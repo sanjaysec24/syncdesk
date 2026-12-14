@@ -12,6 +12,7 @@ import {
 import { auth, db } from '../lib/firebase';
 import { DeskIconKey, GroupTeam, Role } from '../types';
 import { cloudinaryService, isSafeImageUrl, sanitizeCloudinaryFolder } from './cloudinaryService';
+import { isValidSnapshotDisplayName, sanitizeFullNameInput } from '../utils/userDisplayName';
 
 export interface OfficialFeaturedDesksResult {
   desks: GroupTeam[];
@@ -127,7 +128,9 @@ const recordDeskActivityLog = async (params: {
     deskId: params.deskId,
     deskName: params.deskName,
     actorUid: activeUid,
-    userName: params.actor.name?.trim() || 'Administrator',
+    userName: isValidSnapshotDisplayName(params.actor.name)
+      ? sanitizeFullNameInput(params.actor.name)
+      : 'Administrator',
     userAvatar: params.actor.avatar || '',
     category: 'admin',
     createdAt: now,

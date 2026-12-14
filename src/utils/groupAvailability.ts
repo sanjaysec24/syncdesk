@@ -11,6 +11,7 @@ import type {
   TimetableSlotMeta
 } from '../services/availabilityService';
 import { normalizeTelPhone, normalizeWhatsAppUrl } from './groupGovernance';
+import { resolveUserDisplayName } from './userDisplayName';
 
 export const ACTIVE_PRESENCE_WINDOW_MS = 5 * 60 * 1000;
 
@@ -285,7 +286,7 @@ const evaluateGroupMember = (
 
   const baseMember = {
     uid: record.uid,
-    name: user?.name || 'Group Member',
+    name: resolveUserDisplayName(user, 'User'),
     role,
     department: user?.department || '',
     year: user?.year,

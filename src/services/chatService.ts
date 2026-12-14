@@ -18,6 +18,7 @@ import { getGroupChatChannelId } from '../utils/groupGovernance';
 import { computeChatMessageType, isSafeImageUrl } from '../utils/cloudinaryMedia';
 import { assertNoUndefinedDeep, stripUndefinedDeep } from '../utils/membershipAdmin';
 import { OperationType, handleFirestoreError } from '../utils/firestoreError';
+import { isValidSnapshotDisplayName, sanitizeFullNameInput } from '../utils/userDisplayName';
 
 const sortMessagesChronologically = (msgs: ChatMessage[]): ChatMessage[] => {
   return [...msgs].sort((a, b) => {
@@ -150,7 +151,9 @@ export const chatService = {
 
     const payload = stripUndefinedDeep({
       senderId: message.senderId,
-      senderName: message.senderName || 'Campus Member',
+      senderName: isValidSnapshotDisplayName(message.senderName)
+        ? sanitizeFullNameInput(message.senderName)
+        : 'User',
       senderAvatar: message.senderAvatar || '',
       senderRole: message.senderRole || 'student',
       content: trimmedContent,

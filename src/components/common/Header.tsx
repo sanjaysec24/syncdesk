@@ -3,6 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { InstitutionalLogos } from '../branding/InstitutionalLogos';
 import { UserAvatar } from './UserAvatar';
+import { resolveUserDisplayName } from '../../utils/userDisplayName';
 import {
   getNavItemsForRole,
   getRoleDashboardPath,
@@ -116,6 +117,7 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   const isFaculty = currentUser.role === 'faculty';
+  const displayName = resolveUserDisplayName(currentUser, 'User');
   const timetablePath = isFaculty ? '/faculty/timetable' : '/student/timetable';
   const profilePath = isFaculty ? '/faculty/profile' : '/student/profile';
   const roleSubtitle = isFaculty
@@ -190,13 +192,13 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <UserAvatar
                 src={currentUser.avatar}
-                name={currentUser.name}
+                name={displayName}
                 className="w-8 h-8 border border-white"
                 iconClassName="w-4 h-4"
                 roundedClassName="rounded-md"
               />
               <div className="text-left hidden sm:block max-w-[140px]">
-                <div className="text-xs font-semibold text-slate-900 truncate leading-tight">{currentUser.name}</div>
+                <div className="text-xs font-semibold text-slate-900 truncate leading-tight">{displayName}</div>
                 <div className="text-[11px] font-medium text-slate-500 truncate leading-tight">{roleSubtitle}</div>
               </div>
               <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
@@ -205,7 +207,7 @@ export const Header: React.FC<HeaderProps> = ({
             {showProfileMenu && (
               <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-200 p-3 z-50">
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/70 mb-2 space-y-1">
-                  <div className="font-bold text-slate-900 text-sm truncate">{currentUser.name}</div>
+                  <div className="font-bold text-slate-900 text-sm truncate">{displayName}</div>
                   <div className="text-xs text-slate-500 truncate">{currentUser.email}</div>
                   <div className="text-xs text-slate-600 font-medium pt-0.5">
                     {isFaculty

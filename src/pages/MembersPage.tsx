@@ -10,6 +10,7 @@ import {
   buildMemberProfilePath,
   canViewerShowDirectoryPhone
 } from '../utils/memberProfile';
+import { matchesUserDisplayNameQuery, resolveUserDisplayName } from '../utils/userDisplayName';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { BackButton } from '../components/common/BackButton';
@@ -219,7 +220,7 @@ export const MembersPage: React.FC = () => {
       .filter(u => {
         const matchesSearch =
           !q ||
-          (u.name || '').toLowerCase().includes(q) ||
+          matchesUserDisplayNameQuery(u, q) ||
           (u.department || '').toLowerCase().includes(q) ||
           (u.email || '').toLowerCase().includes(q) ||
           (u.regNumber || '').toLowerCase().includes(q) ||
@@ -232,7 +233,9 @@ export const MembersPage: React.FC = () => {
         return matchesSearch;
       })
       .sort((a, b) => {
-        if (sortBy === 'name') return (a.name || '').localeCompare(b.name || '');
+        if (sortBy === 'name') {
+          return resolveUserDisplayName(a, 'User').localeCompare(resolveUserDisplayName(b, 'User'));
+        }
         return (a.role || '').localeCompare(b.role || '');
       });
   }, [memberProfiles, searchTerm, roleFilter, sortBy]);
@@ -404,6 +407,7 @@ export const MembersPage: React.FC = () => {
                 from: location.pathname
               });
               const locationLabel = user.currentLocation?.trim();
+              const displayName = resolveUserDisplayName(user, 'User');
 
               return (
                 <div
@@ -417,7 +421,7 @@ export const MembersPage: React.FC = () => {
                       navigate(profilePath);
                     }
                   }}
-                  aria-label={`View profile of ${user.name}`}
+                  aria-label={`View profile of ${displayName}`}
                   className="bg-white rounded-[24px] p-6 shadow-sm border border-slate-200/80 hover:border-blue-300 transition-all cursor-pointer group flex flex-col justify-between gap-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   <div className="space-y-4">
@@ -425,7 +429,7 @@ export const MembersPage: React.FC = () => {
                       <div className="relative">
                         <UserAvatar
                           src={user.avatar}
-                          name={user.name}
+                          name={displayName}
                           className="w-16 h-16 border-2 border-white shadow-md group-hover:scale-105 transition-transform"
                           iconClassName="w-7 h-7"
                           roundedClassName="rounded-2xl"
@@ -456,7 +460,7 @@ export const MembersPage: React.FC = () => {
                             href={`tel:${user.phone.trim()}`}
                             onClick={e => e.stopPropagation()}
                             className="w-9 h-9 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 flex items-center justify-center transition-colors shadow-2xs"
-                            aria-label={`Call ${user.name}`}
+                            aria-label={`Call ${displayName}`}
                             title={`Call ${user.phone}`}
                           >
                             <Phone className="w-4 h-4" />
@@ -467,7 +471,7 @@ export const MembersPage: React.FC = () => {
 
                     <div>
                       <h3 className="text-lg font-extrabold text-slate-900 group-hover:text-blue-600 transition-colors line-clamp-1">
-                        {user.name}
+                        {displayName}
                       </h3>
                       <p className="text-xs text-slate-500 font-medium mt-0.5 line-clamp-1">
                         {user.department || 'Saveetha Engineering College'}

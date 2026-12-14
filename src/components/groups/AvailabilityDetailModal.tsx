@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Clock, ExternalLink, MessageCircle, Phone, Search, Users, X } from 'lucide-react';
 import {
@@ -6,6 +6,8 @@ import {
   GroupSmartAvailabilitySummary
 } from '../../utils/groupAvailability';
 import { buildMemberProfilePath } from '../../utils/memberProfile';
+import { useUserProfilesMap } from '../../hooks/useUserProfilesMap';
+import { resolveNameByUid } from '../../utils/userDisplayName';
 import { UserAvatar } from '../common/UserAvatar';
 
 interface AvailabilityDetailModalProps {
@@ -20,11 +22,12 @@ interface AvailabilityDetailModalProps {
 
 const MemberContactRow: React.FC<{
   member: GroupEvaluatedMember;
+  displayName: string;
   isLeader: boolean;
   badgeStyle: string;
   badgeText: string;
   onOpenProfile: (uid: string) => void;
-}> = ({ member, isLeader, badgeStyle, badgeText, onOpenProfile }) => {
+}> = ({ member, displayName, isLeader, badgeStyle, badgeText, onOpenProfile }) => {
   const idTag =
     member.role === 'faculty'
       ? member.employeeId
@@ -40,12 +43,12 @@ const MemberContactRow: React.FC<{
         <button
           type="button"
           onClick={() => onOpenProfile(member.uid)}
-          aria-label={`View profile of ${member.name}`}
+          aria-label={`View profile of ${displayName}`}
           className="shrink-0 rounded-xl cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
           <UserAvatar
             src={member.avatar}
-            name={member.name}
+            name={displayName}
             className="w-10 h-10 shrink-0 hover:opacity-90 transition-opacity"
             roundedClassName="rounded-xl"
           />
@@ -57,7 +60,7 @@ const MemberContactRow: React.FC<{
               onClick={() => onOpenProfile(member.uid)}
               className="text-xs sm:text-sm font-extrabold text-slate-900 hover:text-[#2563EB] truncate cursor-pointer transition-colors text-left"
             >
-              {member.name}
+              {displayName}
             </button>
             {isLeader && (
               <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-extrabold">
@@ -147,12 +150,21 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
     return () => window.removeEventListener('keydown', handleKey);
   }, [isOpen, onClose]);
 
+  const memberUids = useMemo(
+    () => summary.allMembers.map(m => m.uid),
+    [summary.allMembers]
+  );
+  const profilesMap = useUserProfilesMap(memberUids);
+
   if (!isOpen) return null;
+
+  const getMemberName = (m: GroupEvaluatedMember) =>
+    resolveNameByUid(m.uid, profilesMap, m.name, 'User');
 
   const q = search.trim().toLowerCase();
   const matches = (m: GroupEvaluatedMember) =>
     !q ||
-    m.name.toLowerCase().includes(q) ||
+    getMemberName(m).toLowerCase().includes(q) ||
     m.department.toLowerCase().includes(q) ||
     (m.regNumber || '').toLowerCase().includes(q) ||
     (m.employeeId || '').toLowerCase().includes(q) ||
@@ -264,6 +276,7 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
                       <MemberContactRow
                         key={m.uid}
                         member={m}
+                        displayName={getMemberName(m)}
                         isLeader={m.uid === leaderId}
                         badgeStyle="bg-emerald-50 text-emerald-700 border-emerald-200"
                         badgeText="Free"
@@ -288,6 +301,7 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
                       <MemberContactRow
                         key={m.uid}
                         member={m}
+                        displayName={getMemberName(m)}
                         isLeader={m.uid === leaderId}
                         badgeStyle="bg-rose-50 text-rose-700 border-rose-200"
                         badgeText="Busy"
@@ -312,6 +326,7 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
                       <MemberContactRow
                         key={m.uid}
                         member={m}
+                        displayName={getMemberName(m)}
                         isLeader={m.uid === leaderId}
                         badgeStyle="bg-slate-100 text-slate-700 border-slate-200"
                         badgeText="Away"

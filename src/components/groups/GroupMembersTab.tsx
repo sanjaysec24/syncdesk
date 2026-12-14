@@ -15,6 +15,8 @@ import { GroupTeam } from '../../types';
 import { GroupEvaluatedMember } from '../../utils/groupAvailability';
 import { buildMemberProfilePath } from '../../utils/memberProfile';
 import { GroupActor, groupService } from '../../services/groupService';
+import { useUserProfilesMap } from '../../hooks/useUserProfilesMap';
+import { resolveNameByUid } from '../../utils/userDisplayName';
 import { UserAvatar } from '../common/UserAvatar';
 
 interface GroupMembersTabProps {
@@ -46,38 +48,46 @@ export const GroupMembersTab: React.FC<GroupMembersTabProps> = ({
   const [confirmRemoveUid, setConfirmRemoveUid] = useState<string | null>(null);
   const [removingUid, setRemovingUid] = useState<string | null>(null);
 
+  const memberUids = useMemo(
+    () => evaluatedMembers.map(m => m.uid),
+    [evaluatedMembers]
+  );
+  const profilesMap = useUserProfilesMap(memberUids);
+
   const filteredMembers = useMemo(() => {
     const q = search.trim().toLowerCase();
     return [...evaluatedMembers]
       .sort((a, b) => {
         if (a.uid === group.leaderId) return -1;
         if (b.uid === group.leaderId) return 1;
-        return a.name.localeCompare(b.name);
+        return resolveNameByUid(a.uid, profilesMap, a.name, 'User').localeCompare(
+          resolveNameByUid(b.uid, profilesMap, b.name, 'User')
+        );
       })
       .filter(
         m =>
           !q ||
-          m.name.toLowerCase().includes(q) ||
+          resolveNameByUid(m.uid, profilesMap, m.name, 'User').toLowerCase().includes(q) ||
           m.department.toLowerCase().includes(q) ||
           (m.regNumber || '').toLowerCase().includes(q) ||
           (m.employeeId || '').toLowerCase().includes(q)
       );
-  }, [evaluatedMembers, group.leaderId, search]);
+  }, [evaluatedMembers, group.leaderId, search, profilesMap]);
 
-  const handleRemoveMember = async (member: GroupEvaluatedMember) => {
+  const handleRemoveMember = async (member: GroupEvaluatedMember, displayName: string) => {
     if (removingUid) return;
     setRemovingUid(member.uid);
     try {
       await groupService.removeMemberFromGroup({
         groupId: group.id,
         targetUid: member.uid,
-        targetName: member.name,
+        targetName: displayName,
         actor
       });
       setConfirmRemoveUid(null);
       onStatusBanner({
         type: 'success',
-        text: `Removed ${member.name} from ${group.name}. Their parent Desk membership remains unchanged.`
+        text: `Removed ${displayName} from ${group.name}. Their parent Desk membership remains unchanged.`
       });
     } catch (err: any) {
       onStatusBanner({
@@ -159,6 +169,8 @@ export const GroupMembersTab: React.FC<GroupMembersTabProps> = ({
                 ? 'Busy'
                 : 'Away';
 
+            const memberName = resolveNameByUid(member.uid, profilesMap, member.name, 'User');
+
             const profilePath = buildMemberProfilePath(member.uid, {
               deskId,
               groupId: group.id,
@@ -175,12 +187,12 @@ export const GroupMembersTab: React.FC<GroupMembersTabProps> = ({
                     <button
                       type="button"
                       onClick={() => navigate(profilePath)}
-                      aria-label={`View profile of ${member.name}`}
+                      aria-label={`View profile of ${memberName}`}
                       className="shrink-0 rounded-xl cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
                       <UserAvatar
                         src={member.avatar}
-                        name={member.name}
+                        name={memberName}
                         className="w-12 h-12 shrink-0 hover:opacity-90 transition-opacity"
                         roundedClassName="rounded-xl"
                       />
@@ -192,7 +204,7 @@ export const GroupMembersTab: React.FC<GroupMembersTabProps> = ({
                           onClick={() => navigate(profilePath)}
                           className="text-sm font-extrabold text-slate-900 hover:text-[#2563EB] truncate cursor-pointer transition-colors text-left"
                         >
-                          {member.name}
+                          {memberName}
                         </button>
                         {isLeader && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-extrabold">
@@ -267,7 +279,7 @@ export const GroupMembersTab: React.FC<GroupMembersTabProps> = ({
                     <div className="flex items-start gap-2 text-xs text-rose-900">
                       <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                       <span>
-                        Remove <strong>{member.name}</strong> from {group.name}? They will remain an
+                        Remove <strong>{memberName}</strong> from {group.name}? They will remain an
                         active member of the parent Desk.
                       </span>
                     </div>
@@ -283,7 +295,7 @@ export const GroupMembersTab: React.FC<GroupMembersTabProps> = ({
                       <button
                         type="button"
                         disabled={Boolean(removingUid)}
-                        onClick={() => handleRemoveMember(member)}
+                        onClick={() => handleRemoveMember(member, memberName)}
                         className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
                       >
                         {removingUid === member.uid ? 'Removing...' : 'Confirm Remove'}

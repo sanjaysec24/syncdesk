@@ -27,6 +27,8 @@ import {
 } from '../services/adminDashboardService';
 import { ActivityLogItem } from '../types';
 import { AdminLayout } from '../components/admin/AdminLayout';
+import { useUserProfilesMap } from '../hooks/useUserProfilesMap';
+import { resolveNameByUid, resolveUserDisplayName } from '../utils/userDisplayName';
 
 interface ManagementModuleCard {
   title: string;
@@ -159,9 +161,11 @@ export const AdminDashboardPage: React.FC = () => {
     };
   }, []);
 
+  const profilesMap = useUserProfilesMap((recentActivity || []).map(entry => entry.actorUid));
+
   const isSuperAdmin = verifiedAdminTier === 'super_admin';
   const roleLabel = isSuperAdmin ? 'Super Admin' : 'Regular Admin';
-  const displayName = currentUser.name?.trim() || 'Administrator';
+  const displayName = resolveUserDisplayName(currentUser, 'Administrator');
 
   const statCards = [
     {
@@ -437,7 +441,10 @@ export const AdminDashboardPage: React.FC = () => {
                       ) : null}
                     </p>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Administrator: <span className="font-semibold text-slate-700">{entry.userName}</span>
+                      Administrator:{' '}
+                      <span className="font-semibold text-slate-700">
+                        {resolveNameByUid(entry.actorUid, profilesMap, entry.userName, 'Administrator')}
+                      </span>
                     </p>
                   </div>
 

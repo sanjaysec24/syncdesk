@@ -15,6 +15,7 @@ import {
   isValidGithubUsername,
   isValidLinkedinProfileUrl
 } from './profileOnboarding';
+import { resolveUserDisplayName } from './userDisplayName';
 
 export interface MemberProfileRouteContext {
   deskId?: string | null;
@@ -211,7 +212,7 @@ export const sanitizePublicMemberProfile = (
     canEditProfile: false,
     editProfilePath: null,
     uid: targetUser?.id || '',
-    name: targetUser?.name?.trim() || 'Sync Desk Member',
+    name: resolveUserDisplayName(targetUser, 'User'),
     role: targetUser?.role || 'student',
     department: null,
     year: null,
@@ -365,7 +366,7 @@ export const sanitizePublicMemberProfile = (
     canEditProfile,
     editProfilePath,
     uid: targetUser.id,
-    name: targetUser.name?.trim() || 'Sync Desk Member',
+    name: resolveUserDisplayName(targetUser, 'User'),
     role: targetUser.role || 'student',
     department,
     year,

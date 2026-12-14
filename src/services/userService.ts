@@ -14,6 +14,7 @@ import {
 import { db, auth } from '../lib/firebase';
 import { User } from '../types';
 import { buildUserGovernanceUpdate, UserRestrictionsInput } from '../utils/adminGovernance';
+import { isValidFullNameInput, sanitizeFullNameInput } from '../utils/userDisplayName';
 
 const stripUndefined = <T extends Record<string, any>>(obj: T): Partial<T> => {
   const cleaned: Record<string, any> = {};
@@ -121,6 +122,21 @@ export const userService = {
       }
     });
 
+    const explicitFullName =
+      typeof sanitized.fullName === 'string'
+        ? sanitizeFullNameInput(sanitized.fullName)
+        : typeof sanitized.name === 'string'
+        ? sanitizeFullNameInput(sanitized.name)
+        : undefined;
+
+    if (explicitFullName !== undefined) {
+      if (!isValidFullNameInput(explicitFullName)) {
+        throw new Error('Please enter your valid full name rather than an email address or placeholder.');
+      }
+      sanitized.fullName = explicitFullName;
+      sanitized.name = explicitFullName;
+    }
+
     const payload = stripUndefined({
       ...sanitized,
       updatedAt: new Date().toISOString()
@@ -136,8 +152,21 @@ export const userService = {
     options?: { throwOnError?: boolean; preserveProfileCompleted?: boolean }
   ): Promise<void> {
     const preserveCompleted = options?.preserveProfileCompleted !== false;
+    const syncedNameFields: Partial<User> = {};
+    const candidateName =
+      typeof fields.fullName === 'string'
+        ? sanitizeFullNameInput(fields.fullName)
+        : typeof fields.name === 'string'
+        ? sanitizeFullNameInput(fields.name)
+        : undefined;
+    if (candidateName !== undefined && isValidFullNameInput(candidateName)) {
+      syncedNameFields.fullName = candidateName;
+      syncedNameFields.name = candidateName;
+    }
+
     const cleanFields = stripUndefined({
       ...fields,
+      ...syncedNameFields,
       ...(preserveCompleted ? {} : { profileCompleted: fields.profileCompleted ?? true }),
       updatedAt: new Date().toISOString()
     });

@@ -103,7 +103,10 @@ export function resolveWhatsappValue(
   return sameAsPhone ? phoneInput.trim() : whatsappInput.trim();
 }
 
+import { isValidFullNameInput, sanitizeFullNameInput } from './userDisplayName';
+
 export interface ProfileCompletionFormInput {
+  fullName?: string;
   role: Role;
   phone: string;
   whatsappNumber: string;
@@ -119,6 +122,7 @@ export interface ProfileCompletionFormInput {
 }
 
 export function buildProfileDraftPayload(input: ProfileCompletionFormInput): Partial<User> {
+  const cleanFullName = sanitizeFullNameInput(input.fullName);
   const cleanPhone = input.phone.trim();
   const cleanWhatsapp = resolveWhatsappValue(input.whatsappNumber, input.phone, input.sameAsPhone);
   const cleanLinkedin = input.linkedinUrl.trim();
@@ -127,6 +131,10 @@ export function buildProfileDraftPayload(input: ProfileCompletionFormInput): Par
 
   const payload: Partial<User> = {};
 
+  if (cleanFullName && isValidFullNameInput(cleanFullName)) {
+    payload.fullName = cleanFullName;
+    payload.name = cleanFullName;
+  }
   if (cleanPhone && isValidPhoneNumber(cleanPhone)) {
     payload.phone = cleanPhone;
   }
@@ -177,6 +185,7 @@ export function buildProfileDraftPayload(input: ProfileCompletionFormInput): Par
 }
 
 export function buildProfileCompletionPayload(input: ProfileCompletionFormInput): Partial<User> {
+  const cleanFullName = sanitizeFullNameInput(input.fullName);
   const cleanPhone = input.phone.trim();
   const cleanWhatsapp = resolveWhatsappValue(input.whatsappNumber, input.phone, input.sameAsPhone);
   const cleanLinkedin = input.linkedinUrl.trim();
@@ -187,6 +196,10 @@ export function buildProfileCompletionPayload(input: ProfileCompletionFormInput)
     profileCompleted: true
   };
 
+  if (cleanFullName && isValidFullNameInput(cleanFullName)) {
+    payload.fullName = cleanFullName;
+    payload.name = cleanFullName;
+  }
   if (cleanPhone) {
     payload.phone = cleanPhone;
   }

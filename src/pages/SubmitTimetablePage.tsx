@@ -39,6 +39,7 @@ import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { BackButton } from '../components/common/BackButton';
 import { DayOfWeek } from '../types';
+import { resolveUserDisplayName } from '../utils/userDisplayName';
 
 const serializeAssignments = (list: StudentSubjectAssignment[]) =>
   JSON.stringify(
@@ -55,10 +56,12 @@ export const SubmitTimetablePage: React.FC = () => {
   const navigate = useNavigate();
 
   const isFaculty = currentUser.role === 'faculty';
+  const ownFacultyDisplayName = resolveUserDisplayName(currentUser, 'User');
+  const ownFacultyInputDefault = resolveUserDisplayName(currentUser, '');
 
   const [subCode, setSubCode] = useState('');
   const [subName, setSubName] = useState('');
-  const [facultyName, setFacultyName] = useState(isFaculty ? currentUser.name : '');
+  const [facultyName, setFacultyName] = useState(isFaculty ? ownFacultyInputDefault : '');
   const [selectedDays, setSelectedDays] = useState<DayOfWeek[]>(['Monday']);
   const [dayPeriods, setDayPeriods] = useState<DayPeriodsMap>({ Monday: [] });
   const [expandedDays, setExpandedDays] = useState<Partial<Record<DayOfWeek, boolean>>>({
@@ -98,7 +101,7 @@ export const SubmitTimetablePage: React.FC = () => {
 
         const recovered = recoverAssignmentsFromDayTimetable(
           record?.schedule,
-          currentUser.name || 'Faculty'
+          ownFacultyDisplayName
         );
         if (recovered.length > 0) {
           setClasses(recovered);
@@ -130,12 +133,12 @@ export const SubmitTimetablePage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [currentUser.id, currentUser.name]);
+  }, [currentUser.id, ownFacultyDisplayName]);
 
   const resetComposer = () => {
     setSubCode('');
     setSubName('');
-    setFacultyName(isFaculty ? currentUser.name : '');
+    setFacultyName(isFaculty ? ownFacultyInputDefault : '');
     setSelectedDays(['Monday']);
     setDayPeriods({ Monday: [] });
     setExpandedDays({ Monday: true });
@@ -211,7 +214,7 @@ export const SubmitTimetablePage: React.FC = () => {
       selectedDays,
       dayPeriods,
       editingId,
-      fallbackFacultyName: currentUser.name
+      fallbackFacultyName: ownFacultyDisplayName
     });
 
     if (!result.ok) {

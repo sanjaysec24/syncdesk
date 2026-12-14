@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { GroupAnnouncement, GroupTeam } from '../../types';
 import { GroupActor, groupService } from '../../services/groupService';
+import { useUserProfilesMap } from '../../hooks/useUserProfilesMap';
+import { resolveNameByUid } from '../../utils/userDisplayName';
 
 interface GroupAnnouncementsTabProps {
   group: GroupTeam;
@@ -42,6 +44,9 @@ export const GroupAnnouncementsTab: React.FC<GroupAnnouncementsTabProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [retryNonce, setRetryNonce] = useState(0);
+
+  const authorUids = useMemo(() => announcements.map(a => a.createdBy), [announcements]);
+  const profilesMap = useUserProfilesMap(authorUids);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<GroupAnnouncement | null>(null);
@@ -276,7 +281,7 @@ export const GroupAnnouncementsTab: React.FC<GroupAnnouncementsTabProps> = ({
               </p>
 
               <div className="text-[11px] text-slate-500 font-semibold">
-                Posted by {item.createdByName} •{' '}
+                Posted by {resolveNameByUid(item.createdBy, profilesMap, item.createdByName, 'User')} •{' '}
                 {item.createdAt
                   ? new Date(item.createdAt).toLocaleString([], {
                       month: 'short',

@@ -34,9 +34,16 @@ import {
   Phone,
   Plus,
   Sparkles,
+  User,
   UserCheck,
   X
 } from 'lucide-react';
+import {
+  isValidFullNameInput,
+  needsFullNameCorrection,
+  resolveUserDisplayName,
+  sanitizeFullNameInput
+} from '../utils/userDisplayName';
 
 export const ProfileSetupPage: React.FC = () => {
   const { currentUser, setCurrentUser, updateUserProfile } = useApp();
@@ -46,6 +53,7 @@ export const ProfileSetupPage: React.FC = () => {
   const isFaculty = role === 'faculty';
 
   const [retrievedUser, setRetrievedUser] = useState<UserType>(currentUser);
+  const [fullNameInput, setFullNameInput] = useState(() => resolveUserDisplayName(currentUser, ''));
   const [phone, setPhone] = useState(currentUser.phone || '');
   const [whatsappNumber, setWhatsappNumber] = useState(currentUser.whatsappNumber || '');
   const [sameAsPhone, setSameAsPhone] = useState(() => {
@@ -86,6 +94,8 @@ export const ProfileSetupPage: React.FC = () => {
 
   const hydrateFormFromProfile = (profile: UserType) => {
     setRetrievedUser(profile);
+    const resolvedName = resolveUserDisplayName(profile, '');
+    setFullNameInput(resolvedName);
     const nextPhone = profile.phone || '';
     const nextWhatsapp = profile.whatsappNumber || '';
     const isSynced = Boolean(
@@ -105,6 +115,7 @@ export const ProfileSetupPage: React.FC = () => {
     );
 
     const initialDraft = buildProfileDraftPayload({
+      fullName: needsFullNameCorrection(profile) ? resolvedName : undefined,
       role: profile.role,
       phone: nextPhone,
       whatsappNumber: isSynced ? nextPhone : nextWhatsapp,
@@ -172,6 +183,7 @@ export const ProfileSetupPage: React.FC = () => {
     if (!targetUid) return;
 
     const draftPayload = buildProfileDraftPayload({
+      fullName: needsFullNameCorrection(retrievedUser) ? fullNameInput : undefined,
       role,
       phone,
       whatsappNumber,
@@ -218,6 +230,7 @@ export const ProfileSetupPage: React.FC = () => {
     };
   }, [
     role,
+    fullNameInput,
     phone,
     whatsappNumber,
     sameAsPhone,
@@ -297,9 +310,17 @@ export const ProfileSetupPage: React.FC = () => {
   const generatedGithubUrl = buildGithubProfileUrl(githubUsername);
   const githubValid = isValidGithubUsername(githubUsername);
 
+  const requiresFullNameInput = needsFullNameCorrection(retrievedUser);
+  const resolvedRetrievedDisplayName = resolveUserDisplayName(retrievedUser, 'User');
+
   const handleSaveAndContinue = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+
+    if (requiresFullNameInput && !isValidFullNameInput(fullNameInput)) {
+      setError('Please enter your actual full name rather than an email address or placeholder.');
+      return;
+    }
 
     const effectiveWhatsapp = resolveWhatsappValue(whatsappNumber, phone, sameAsPhone);
 
@@ -351,6 +372,7 @@ export const ProfileSetupPage: React.FC = () => {
     );
 
     const payload = buildProfileCompletionPayload({
+      fullName: requiresFullNameInput ? sanitizeFullNameInput(fullNameInput) : undefined,
       role,
       phone,
       whatsappNumber,
@@ -449,7 +471,7 @@ export const ProfileSetupPage: React.FC = () => {
           </div>
 
           {/* Synced Signup Summary Strip (Read-Only, retrieved automatically from Firebase) */}
-          {(retrievedUser.name || retrievedUser.department || retrievedUser.email) && (
+          {(resolveUserDisplayName(retrievedUser, '') || retrievedUser.department || retrievedUser.email) && (
             <div className="rounded-2xl bg-slate-50/90 border border-slate-200/80 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-100 text-[#2563EB] flex items-center justify-center shrink-0">
@@ -458,7 +480,7 @@ export const ProfileSetupPage: React.FC = () => {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span className="text-sm font-bold text-[#14264B] truncate">
-                      {retrievedUser.name || 'Account Holder'}
+                      {resolvedRetrievedDisplayName}
                     </span>
                     {identityCode && (
                       <span className="text-xs font-mono font-semibold text-slate-500">
@@ -510,6 +532,29 @@ export const ProfileSetupPage: React.FC = () => {
           {/* Profile Completion Form */}
           <form onSubmit={handleSaveAndContinue} className="space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              {requiresFullNameInput && (
+                <div className="space-y-1.5 sm:col-span-2">
+                  <label
+                    htmlFor="setup-fullname"
+                    className="block text-xs font-bold text-slate-700 uppercase tracking-wider"
+                  >
+                    Full Name
+                  </label>
+                  <div className="relative">
+                    <User className="absolute left-4 top-3.5 w-4 h-4 text-slate-400" />
+                    <input
+                      id="setup-fullname"
+                      type="text"
+                      value={fullNameInput}
+                      onChange={e => { markDirty(); setFullNameInput(e.target.value); }}
+                      placeholder="Enter your full name"
+                      maxLength={120}
+                      required
+                      className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3.5 pl-11 pr-4 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
+                    />
+                  </div>
+                </div>
+              )}
               {/* 1. Phone Number */}
               <div className="space-y-1.5">
                 <label

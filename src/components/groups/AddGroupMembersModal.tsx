@@ -3,6 +3,7 @@ import { AlertTriangle, Check, CheckSquare, RefreshCw, Search, Square, UserPlus,
 import { User } from '../../types';
 import { groupService, GroupActor } from '../../services/groupService';
 import { getEligibleDeskMembersForGroup } from '../../utils/groupGovernance';
+import { resolveUserDisplayName } from '../../utils/userDisplayName';
 import { UserAvatar } from '../common/UserAvatar';
 
 interface AddGroupMembersModalProps {
@@ -216,6 +217,7 @@ export const AddGroupMembersModal: React.FC<AddGroupMembersModalProps> = ({
           ) : (
             candidates.map(user => {
               const checked = selectedUids.has(user.id);
+              const displayName = resolveUserDisplayName(user, 'User');
               const idLabel =
                 user.role === 'faculty'
                   ? user.employeeId
@@ -239,13 +241,13 @@ export const AddGroupMembersModal: React.FC<AddGroupMembersModalProps> = ({
                   <div className="flex items-center gap-3 min-w-0">
                     <UserAvatar
                       src={user.avatar}
-                      name={user.name}
+                      name={displayName}
                       className="w-10 h-10 shrink-0"
                       roundedClassName="rounded-xl"
                     />
                     <div className="min-w-0">
                       <div className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
-                        {user.name}
+                        {displayName}
                       </div>
                       <div className="text-[11px] text-slate-500 font-medium truncate">
                         {[user.department, idLabel, user.year || user.designation]

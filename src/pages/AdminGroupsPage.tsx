@@ -11,6 +11,12 @@ import {
   isGroupApproved,
   isGroupArchivedOrSuspended
 } from '../utils/groupGovernance';
+import { useUserProfilesMap } from '../hooks/useUserProfilesMap';
+import {
+  getDisplayNameInitials,
+  resolveNameByUid,
+  resolveUserDisplayName
+} from '../utils/userDisplayName';
 import {
   AlertTriangle,
   Archive,
@@ -104,6 +110,8 @@ export const AdminGroupsPage: React.FC = () => {
     };
   }, [retryNonce]);
 
+  const profilesMap = useUserProfilesMap(groups.flatMap(g => [g.leaderId, g.createdBy]));
+
   const handleApprove = async (group: GroupTeam) => {
     if (processingGroupId) return;
     setProcessingGroupId(group.id);
@@ -112,7 +120,7 @@ export const AdminGroupsPage: React.FC = () => {
       await groupService.approveGroup(
         group.id,
         activeAdminUid,
-        currentUser.name || 'Administrator'
+        resolveUserDisplayName(currentUser, 'Administrator')
       );
       setActionBanner({ type: 'success', text: `Approved sub-group "${group.name}".` });
       if (inspectGroup?.id === group.id) {
@@ -136,7 +144,7 @@ export const AdminGroupsPage: React.FC = () => {
         selectedGroupId,
         rejectionReason.trim(),
         activeAdminUid,
-        currentUser.name || 'Administrator'
+        resolveUserDisplayName(currentUser, 'Administrator')
       );
       setRejectModalOpen(false);
       setSelectedGroupId(null);
@@ -161,7 +169,7 @@ export const AdminGroupsPage: React.FC = () => {
         suspendModalGroup.id,
         suspensionReason.trim(),
         activeAdminUid,
-        currentUser.name || 'Administrator'
+        resolveUserDisplayName(currentUser, 'Administrator')
       );
       setActionBanner({
         type: 'success',
@@ -186,7 +194,7 @@ export const AdminGroupsPage: React.FC = () => {
       await groupService.reactivateGroup(
         group.id,
         activeAdminUid,
-        currentUser.name || 'Administrator'
+        resolveUserDisplayName(currentUser, 'Administrator')
       );
       setActionBanner({ type: 'success', text: `Reactivated "${group.name}".` });
       if (inspectGroup?.id === group.id) {
@@ -209,7 +217,12 @@ export const AdminGroupsPage: React.FC = () => {
     const q = searchTerm.trim().toLowerCase();
     if (!q) return true;
     const parentDesk = desks.find(d => d.id === getGroupParentDeskId(group));
-    const creator = users.find(u => u.id === group.createdBy || u.id === group.leaderId);
+    const creatorName = resolveNameByUid(
+      group.leaderId || group.createdBy,
+      profilesMap,
+      undefined,
+      ''
+    );
     const haystack = [
       group.name,
       group.category,
@@ -217,7 +230,7 @@ export const AdminGroupsPage: React.FC = () => {
       group.purpose,
       group.room,
       parentDesk?.name,
-      creator?.name
+      creatorName
     ]
       .filter(Boolean)
       .join(' ')
@@ -227,7 +240,7 @@ export const AdminGroupsPage: React.FC = () => {
 
   const filteredByDeskAndSearch = useMemo(
     () => groups.filter(g => deskMatchesFilter(g) && searchMatches(g)),
-    [groups, deskFilter, searchTerm, desks, users]
+    [groups, deskFilter, searchTerm, desks, profilesMap]
   );
 
   const pendingGroups = useMemo(
@@ -442,8 +455,9 @@ export const AdminGroupsPage: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {currentList.map(group => {
               const leaderUid = group.leaderId || group.createdBy;
-              const leader = users.find(u => u.id === leaderUid);
-              const leaderName = leader?.name || 'Campus Member';
+              const leader =
+                profilesMap.get(leaderUid || '') || users.find(u => u.id === leaderUid);
+              const leaderName = resolveNameByUid(leaderUid, profilesMap, undefined, 'User');
               const leaderRole = leader?.role || 'member';
               const parentDeskId = getGroupParentDeskId(group);
               const parentDesk = desks.find(d => d.id === parentDeskId);
@@ -527,7 +541,7 @@ export const AdminGroupsPage: React.FC = () => {
                           />
                         ) : (
                           <div className="w-9 h-9 rounded-xl bg-blue-100 text-[#2563EB] text-xs font-extrabold flex items-center justify-center shrink-0">
-                            {leaderName[0]?.toUpperCase()}
+                            {getDisplayNameInitials(leaderName, 'U')}
                           </div>
                         )}
                         <div className="min-w-0">

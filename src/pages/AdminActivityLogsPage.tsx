@@ -12,6 +12,13 @@ import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { ActivityLogItem } from '../types';
 import { AdminLayout } from '../components/admin/AdminLayout';
+import { useUserProfilesMap } from '../hooks/useUserProfilesMap';
+import {
+  getDisplayNameInitials,
+  isValidSnapshotDisplayName,
+  resolveNameByUid,
+  sanitizeFullNameInput
+} from '../utils/userDisplayName';
 
 export const AdminActivityLogsPage: React.FC = () => {
   const [logs, setLogs] = useState<ActivityLogItem[]>([]);
@@ -31,9 +38,13 @@ export const AdminActivityLogsPage: React.FC = () => {
       snapshot => {
         const list = snapshot.docs.map(d => {
           const data = d.data();
+          const rawName = isValidSnapshotDisplayName(data.userName)
+            ? sanitizeFullNameInput(String(data.userName))
+            : 'Administrator';
           return {
             id: d.id,
-            userName: data.userName || 'Administrator',
+            actorUid: typeof data.actorUid === 'string' ? data.actorUid : '',
+            userName: rawName,
             userAvatar: data.userAvatar || '',
             action: data.action || 'Administrative Action',
             target: data.target || '',
@@ -55,9 +66,20 @@ export const AdminActivityLogsPage: React.FC = () => {
     return () => unsub();
   }, [nonce]);
 
+  const profilesMap = useUserProfilesMap(logs.map(log => log.actorUid));
+
+  const resolvedLogs = useMemo(
+    () =>
+      logs.map(log => ({
+        ...log,
+        userName: resolveNameByUid(log.actorUid, profilesMap, log.userName, 'Administrator')
+      })),
+    [logs, profilesMap]
+  );
+
   const filteredLogs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return logs.filter(item => {
+    return resolvedLogs.filter(item => {
       const u = (item.userName || '').toLowerCase();
       const a = (item.action || '').toLowerCase();
       const t = (item.target || '').toLowerCase();
@@ -65,7 +87,7 @@ export const AdminActivityLogsPage: React.FC = () => {
       if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
       return true;
     });
-  }, [logs, searchQuery, categoryFilter]);
+  }, [resolvedLogs, searchQuery, categoryFilter]);
 
   return (
     <AdminLayout
@@ -154,7 +176,7 @@ export const AdminActivityLogsPage: React.FC = () => {
             {filteredLogs.map(log => (
               <div key={log.id} className="p-4 sm:p-5 flex items-start gap-4 hover:bg-slate-50/70 transition-colors">
                 <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#2563EB] flex items-center justify-center shrink-0 font-bold text-xs">
-                  {(log.userName || 'A')[0]?.toUpperCase()}
+                  {getDisplayNameInitials(log.userName, 'A')}
                 </div>
                 <div className="flex-1 min-w-0 space-y-1">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">

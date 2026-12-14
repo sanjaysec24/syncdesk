@@ -15,6 +15,11 @@ import {
 import { useApp } from '../context/AppContext';
 import { announcementService, AnnouncementItem } from '../services/announcementService';
 import { AdminLayout } from '../components/admin/AdminLayout';
+import {
+  isValidSnapshotDisplayName,
+  resolveUserDisplayName,
+  sanitizeFullNameInput
+} from '../utils/userDisplayName';
 
 export const AdminAnnouncementsPage: React.FC = () => {
   const { currentUser } = useApp();
@@ -109,7 +114,7 @@ export const AdminAnnouncementsPage: React.FC = () => {
     setActionBanner(null);
 
     try {
-      const actorName = currentUser.name || 'Administrator';
+      const actorName = resolveUserDisplayName(currentUser, 'Administrator');
       if (formMode === 'create') {
         await announcementService.createAnnouncement(
           {
@@ -160,7 +165,7 @@ export const AdminAnnouncementsPage: React.FC = () => {
     setProcessing(true);
     setActionBanner(null);
     try {
-      const actorName = currentUser.name || 'Administrator';
+      const actorName = resolveUserDisplayName(currentUser, 'Administrator');
       await announcementService.updateAnnouncement(
         item.id,
         { title: item.title, status: nextStatus },
@@ -184,7 +189,7 @@ export const AdminAnnouncementsPage: React.FC = () => {
     if (!deleteModal.item || processing) return;
     setProcessing(true);
     try {
-      const actorName = currentUser.name || 'Administrator';
+      const actorName = resolveUserDisplayName(currentUser, 'Administrator');
       await announcementService.deleteAnnouncement(deleteModal.item.id, deleteModal.item.title, actorName);
       setActionBanner({ type: 'success', text: `Deleted announcement "${deleteModal.item.title}".` });
       setDeleteModal({ open: false, item: null });
@@ -346,7 +351,12 @@ export const AdminAnnouncementsPage: React.FC = () => {
                   <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">{item.description}</p>
 
                   <div className="text-[11px] text-slate-400 flex items-center gap-2 pt-1">
-                    <span>By {item.authorName}</span>
+                    <span>
+                      By{' '}
+                      {isValidSnapshotDisplayName(item.authorName)
+                        ? sanitizeFullNameInput(item.authorName)
+                        : 'Administrator'}
+                    </span>
                     <span>•</span>
                     <span className="flex items-center gap-1">
                       <Clock className="w-3 h-3" /> {new Date(item.createdAt).toLocaleDateString()}

@@ -37,6 +37,7 @@ import { membershipService } from '../services/membershipService';
 import { GroupTeam, Role, User } from '../types';
 import { formatMembershipTimestamp } from '../utils/membershipAdmin';
 import { buildMemberProfilePath } from '../utils/memberProfile';
+import { getDisplayNameInitials, resolveUserDisplayName } from '../utils/userDisplayName';
 import { AdminLayout } from '../components/admin/AdminLayout';
 import { DeskIconBadge } from '../components/admin/DeskIconBadge';
 import { DeskFormModal } from '../components/admin/DeskFormModal';
@@ -134,7 +135,7 @@ export const AdminDesksPage: React.FC = () => {
 
   const actor: AdminActor = {
     uid: auth.currentUser?.uid || currentUser.id,
-    name: currentUser.name || 'Administrator',
+    name: resolveUserDisplayName(currentUser, 'Administrator'),
     avatar: currentUser.avatar || ''
   };
 
@@ -267,7 +268,7 @@ export const AdminDesksPage: React.FC = () => {
     }
 
     return Array.from(seen.values()).sort((a, b) =>
-      (a.user.name || '').localeCompare(b.user.name || '')
+      resolveUserDisplayName(a.user, 'User').localeCompare(resolveUserDisplayName(b.user, 'User'))
     );
   }, [activeDrawerDesk, drawerMemberDocs, usersById]);
 
@@ -1288,6 +1289,8 @@ export const AdminDesksPage: React.FC = () => {
                       ? member.user.employeeId || 'Faculty'
                       : member.user.regNumber || 'Student';
 
+                  const memberName = resolveUserDisplayName(member.user, 'User');
+
                   return (
                     <div
                       key={member.uid}
@@ -1309,17 +1312,17 @@ export const AdminDesksPage: React.FC = () => {
                           {member.user.avatar ? (
                             <img
                               src={member.user.avatar}
-                              alt={member.user.name}
+                              alt={memberName}
                               className="w-10 h-10 rounded-xl object-cover border shrink-0"
                             />
                           ) : (
                             <div className="w-10 h-10 rounded-xl bg-blue-100 text-[#2563EB] text-xs font-extrabold flex items-center justify-center shrink-0">
-                              {(member.user.name || 'U')[0]?.toUpperCase()}
+                              {getDisplayNameInitials(memberName, 'U')}
                             </div>
                           )}
                           <div className="min-w-0">
                             <div className="text-sm font-extrabold text-[#14264B] group-hover:text-[#2563EB] transition-colors truncate">
-                              {member.user.name || 'Member'}
+                              {memberName}
                             </div>
                             <div className="text-[11px] text-slate-500 truncate">
                               <span className="uppercase font-bold text-[#2563EB]">{member.role}</span> · {idBadge}
@@ -1378,7 +1381,7 @@ export const AdminDesksPage: React.FC = () => {
                             <button
                               type="button"
                               disabled={isRemoving}
-                              onClick={() => handleRemoveDeskMember(member.uid, member.user.name || 'Member')}
+                              onClick={() => handleRemoveDeskMember(member.uid, memberName)}
                               className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer disabled:opacity-50"
                             >
                               {isRemoving ? 'Removing...' : 'Confirm'}

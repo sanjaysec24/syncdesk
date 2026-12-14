@@ -18,6 +18,7 @@ import {
 } from '../../utils/groupGovernance';
 import { ImageUploadField } from '../common/ImageUploadField';
 import { GroupAvatarBadge } from './GroupAvatarBadge';
+import { resolveUserDisplayName } from '../../utils/userDisplayName';
 
 interface GroupSettingsTabProps {
   group: GroupTeam;
@@ -154,20 +155,21 @@ export const GroupSettingsTab: React.FC<GroupSettingsTabProps> = ({
     if (!nextLeaderUid || transferring) return;
     const target = otherMembers.find(m => m.id === nextLeaderUid);
     if (!target) return;
+    const targetDisplayName = resolveUserDisplayName(target, 'User');
 
     setTransferring(true);
     try {
       await groupService.transferGroupLeadership({
         groupId: group.id,
         nextLeaderUid: target.id,
-        nextLeaderName: target.name,
+        nextLeaderName: targetDisplayName,
         actor
       });
       setConfirmTransfer(false);
       setNextLeaderUid('');
       onStatusBanner({
         type: 'success',
-        text: `Leadership transferred to ${target.name}.`
+        text: `Leadership transferred to ${targetDisplayName}.`
       });
     } catch (err: any) {
       onStatusBanner({
@@ -518,7 +520,7 @@ export const GroupSettingsTab: React.FC<GroupSettingsTabProps> = ({
                 <option value="">Select a group member...</option>
                 {otherMembers.map(m => (
                   <option key={m.id} value={m.id}>
-                    {m.name} ({m.role})
+                    {resolveUserDisplayName(m, 'User')} ({m.role})
                   </option>
                 ))}
               </select>
@@ -536,7 +538,7 @@ export const GroupSettingsTab: React.FC<GroupSettingsTabProps> = ({
               <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                 <span className="font-bold text-amber-950">
                   Confirm transferring Group Leader permissions to{' '}
-                  {otherMembers.find(m => m.id === nextLeaderUid)?.name}?
+                  {resolveUserDisplayName(otherMembers.find(m => m.id === nextLeaderUid), 'User')}?
                 </span>
                 <div className="flex items-center gap-2 shrink-0">
                   <button

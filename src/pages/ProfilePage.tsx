@@ -50,6 +50,12 @@ import { UserAvatar, hasCustomAvatarUrl } from '../components/common/UserAvatar'
 import { ImageCropModal } from '../components/profile/ImageCropModal';
 import { ResumePreviewModal } from '../components/profile/ResumePreviewModal';
 import { CLOUDINARY_IMAGE_ACCEPT, isSafeImageUrl } from '../utils/cloudinaryMedia';
+import {
+  isValidFullNameInput,
+  needsFullNameCorrection,
+  resolveUserDisplayName,
+  sanitizeFullNameInput
+} from '../utils/userDisplayName';
 
 interface ProfilePageProps {
   expectedRole: 'student' | 'faculty';
@@ -121,7 +127,7 @@ interface ProfileDraft {
 }
 
 const buildDraftFromUser = (user: User): ProfileDraft => ({
-  name: user.name || '',
+  name: resolveUserDisplayName(user, ''),
   department: user.department || 'Computer Science & Engineering',
   year: user.year || '3rd Year',
   designation: user.designation || 'Assistant Professor',
@@ -382,8 +388,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
     if (e) e.preventDefault();
     setFormError('');
 
-    if (!draft.name.trim()) {
-      setFormError('Full name is required.');
+    const cleanName = sanitizeFullNameInput(draft.name);
+    if (!isValidFullNameInput(cleanName)) {
+      setFormError('Please enter your real full name (not an email address or placeholder).');
       return;
     }
     if (!formatPhoneValid(draft.phone)) {
@@ -406,7 +413,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
     setSavingForm(true);
     try {
       const updatePayload: Partial<User> = {
-        name: draft.name.trim(),
+        fullName: cleanName,
+        name: cleanName,
         department: draft.department.trim(),
         ...(isFaculty
           ? { designation: draft.designation.trim() }
@@ -656,6 +664,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
   const visiblePhone = !isPublicView || privacy.showPhone;
   const visibleWhatsapp = !isPublicView || privacy.showWhatsapp;
 
+  const displayName = resolveUserDisplayName(profileUser, 'User');
+  const showNameBanner = !loadingProfile && Boolean(profileUser.id) && needsFullNameCorrection(profileUser);
+
   const canEditSection = (sec: Exclude<EditableSection, null>) =>
     !isPublicView && (editingSection === sec || editingSection === 'all');
 
@@ -740,6 +751,22 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
           </div>
         )}
 
+        {!isPublicView && !isEditing && showNameBanner && (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm font-semibold">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>Your account is missing a full name. Add your real name so teammates can identify you accurately.</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => startEditing('basic')}
+              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer shrink-0"
+            >
+              Add Full Name
+            </button>
+          </div>
+        )}
+
         {/* Hack2Skill-Inspired Hero Cover + Avatar Card */}
         <section className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
           {/* Cover Banner */}
@@ -747,7 +774,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
             {hasCoverPhoto ? (
               <img
                 src={profileUser.coverPhoto}
-                alt={`${profileUser.name} cover`}
+                alt={`${displayName} cover`}
                 referrerPolicy="no-referrer"
                 onError={() => setCoverBroken(true)}
                 className="w-full h-full object-cover"
@@ -806,7 +833,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
                   <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-full ring-4 ring-white bg-white shadow-md overflow-hidden flex items-center justify-center">
                     <UserAvatar
                       src={profileUser.avatar}
-                      name={profileUser.name}
+                      name={displayName}
                       className="w-full h-full"
                       iconClassName="w-12 h-12"
                       roundedClassName="rounded-full"
@@ -894,7 +921,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <h1 className="text-2xl sm:text-3xl font-extrabold text-[#14264B] tracking-tight">
-                    {loadingProfile && !profileUser.name ? 'Loading Profile...' : profileUser.name}
+                    {loadingProfile && !profileUser.id ? 'Loading Profile...' : displayName}
                   </h1>
                   {authEmailVerified ? (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">

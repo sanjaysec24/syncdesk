@@ -35,6 +35,12 @@ import {
   validateCloudinaryImageFile
 } from '../utils/cloudinaryMedia';
 import { buildMemberProfilePath } from '../utils/memberProfile';
+import { useUserProfilesMap } from '../hooks/useUserProfilesMap';
+import {
+  matchesUserDisplayNameQuery,
+  resolveNameByUid,
+  resolveUserDisplayName
+} from '../utils/userDisplayName';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { BackButton } from '../components/common/BackButton';
@@ -924,7 +930,7 @@ export const WorkspacePage: React.FC = () => {
     const q = memberSearch.trim().toLowerCase();
     return categoryProfiles.filter(
       u =>
-        (u.name || '').toLowerCase().includes(q) ||
+        matchesUserDisplayNameQuery(u, q) ||
         (u.department || '').toLowerCase().includes(q)
     );
   }, [categoryProfiles, memberSearch]);
@@ -933,7 +939,7 @@ export const WorkspacePage: React.FC = () => {
     const q = mobileMemberSearch.trim().toLowerCase();
     return realMemberProfiles.filter(u => {
       const matchesSearch =
-        (u.name || '').toLowerCase().includes(q) ||
+        matchesUserDisplayNameQuery(u, q) ||
         (u.department || '').toLowerCase().includes(q);
       const matchesRole = mobileMemberRole === 'all' || u.role === mobileMemberRole;
       return matchesSearch && matchesRole;
@@ -1043,6 +1049,12 @@ export const WorkspacePage: React.FC = () => {
     return () => unsubChat();
   }, [deskId, effectiveDeskId, deskLoaded, membershipLoaded, hasDeskAccess]);
 
+  const deskChatUids = useMemo(
+    () => deskChatMessages.map(m => m.senderId),
+    [deskChatMessages]
+  );
+  const deskProfilesMap = useUserProfilesMap(deskChatUids, realMemberProfiles);
+
   useEffect(() => {
     return () => {
       if (chatPreviewUrlRef.current) {
@@ -1124,7 +1136,7 @@ export const WorkspacePage: React.FC = () => {
 
       await chatService.sendMessage({
         senderId: activeUid,
-        senderName: currentUser.name || 'Campus Member',
+        senderName: resolveUserDisplayName(currentUser, 'User'),
         senderAvatar: currentUser.avatar || '',
         senderRole: currentUser.role || 'student',
         content: chatInput.trim(),
@@ -1218,9 +1230,10 @@ export const WorkspacePage: React.FC = () => {
 
   const filteredDrawerMembers = slotMembers.filter(m => {
     const q = drawerSearch.trim().toLowerCase();
+    const resolvedMemberName = resolveNameByUid(m.uid, deskProfilesMap, m.name, 'User');
     const matchesSearch =
       !q ||
-      m.name.toLowerCase().includes(q) ||
+      resolvedMemberName.toLowerCase().includes(q) ||
       m.department.toLowerCase().includes(q);
     const matchesRole =
       drawerRoleFilter === 'all' ||
@@ -1540,6 +1553,7 @@ export const WorkspacePage: React.FC = () => {
                     ) : (
                       filteredUsers.slice(0, 3).map(u => {
                         const isFree = u.status === 'free';
+                        const displayName = resolveUserDisplayName(u, 'User');
                         const profilePath = buildMemberProfilePath(u.id, {
                           deskId: effectiveDeskId,
                           from: location.pathname
@@ -1554,12 +1568,12 @@ export const WorkspacePage: React.FC = () => {
                             <div className="flex items-center gap-3 min-w-0">
                               <UserAvatar
                                 src={u.avatar}
-                                name={u.name}
+                                name={displayName}
                                 className="w-10 h-10 shrink-0"
                                 roundedClassName="rounded-xl"
                               />
                               <div className="min-w-0">
-                                <h4 className="font-extrabold text-slate-900 group-hover:text-[#2563EB] transition-colors text-xs truncate">{u.name}</h4>
+                                <h4 className="font-extrabold text-slate-900 group-hover:text-[#2563EB] transition-colors text-xs truncate">{displayName}</h4>
                                 <p className="text-[10px] text-slate-500 font-medium truncate">
                                   {(u.department || 'Campus').split(' ')[0]} – {u.year || u.designation || u.role}
                                 </p>
@@ -1610,6 +1624,12 @@ export const WorkspacePage: React.FC = () => {
                       </p>
                     ) : (
                       deskChatMessages.slice(-25).map(m => {
+                        const senderDisplayName = resolveNameByUid(
+                          m.senderId,
+                          deskProfilesMap,
+                          m.senderName,
+                          'User'
+                        );
                         const safeImg =
                           m.imageUrl && isSafeImageUrl(m.imageUrl) && !brokenChatImageIds[m.id]
                             ? m.imageUrl
@@ -1631,23 +1651,23 @@ export const WorkspacePage: React.FC = () => {
                                 >
                                   <UserAvatar
                                     src={m.senderAvatar}
-                                    name={m.senderName}
+                                    name={senderDisplayName}
                                     className="w-6 h-6 shrink-0"
                                     roundedClassName="rounded-lg"
                                   />
                                   <span className="font-bold text-slate-900 group-hover:text-[#2563EB] transition-colors truncate">
-                                    {m.senderName}
+                                    {senderDisplayName}
                                   </span>
                                 </button>
                               ) : (
                                 <div className="flex items-center gap-2 min-w-0">
                                   <UserAvatar
                                     src={m.senderAvatar}
-                                    name={m.senderName}
+                                    name={senderDisplayName}
                                     className="w-6 h-6 shrink-0"
                                     roundedClassName="rounded-lg"
                                   />
-                                  <span className="font-bold text-slate-900 truncate">{m.senderName}</span>
+                                  <span className="font-bold text-slate-900 truncate">{senderDisplayName}</span>
                                 </div>
                               )}
                               <span className="text-[10px] text-slate-400 shrink-0">{m.timestamp}</span>
@@ -1977,6 +1997,7 @@ export const WorkspacePage: React.FC = () => {
               ) : (
                 mobileFilteredUsers.slice(0, 4).map(u => {
                   const isFree = u.status === 'free';
+                  const displayName = resolveUserDisplayName(u, 'User');
                   const profilePath = buildMemberProfilePath(u.id, {
                     deskId: effectiveDeskId,
                     from: location.pathname
@@ -1991,12 +2012,12 @@ export const WorkspacePage: React.FC = () => {
                       <div className="flex items-center gap-3 min-w-0">
                         <UserAvatar
                           src={u.avatar}
-                          name={u.name}
+                          name={displayName}
                           className="w-10 h-10 shrink-0"
                           roundedClassName="rounded-xl"
                         />
                         <div className="min-w-0">
-                          <h4 className="font-extrabold text-slate-900 group-hover:text-[#2563EB] transition-colors text-xs truncate">{u.name}</h4>
+                          <h4 className="font-extrabold text-slate-900 group-hover:text-[#2563EB] transition-colors text-xs truncate">{displayName}</h4>
                           <p className="text-[10px] text-slate-500 font-medium truncate">
                             {(u.department || 'Campus').split(' ')[0]} • {u.year || u.designation || u.role}
                           </p>
@@ -2103,6 +2124,12 @@ export const WorkspacePage: React.FC = () => {
                 </p>
               ) : (
                 deskChatMessages.slice(-15).map(m => {
+                  const senderDisplayName = resolveNameByUid(
+                    m.senderId,
+                    deskProfilesMap,
+                    m.senderName,
+                    'User'
+                  );
                   const safeImg =
                     m.imageUrl && isSafeImageUrl(m.imageUrl) && !brokenChatImageIds[m.id]
                       ? m.imageUrl
@@ -2122,10 +2149,10 @@ export const WorkspacePage: React.FC = () => {
                             onClick={() => navigate(senderProfilePath)}
                             className="font-bold text-slate-900 hover:text-[#2563EB] transition-colors truncate cursor-pointer text-left"
                           >
-                            {m.senderName}
+                            {senderDisplayName}
                           </button>
                         ) : (
-                          <span className="font-bold text-slate-900 truncate">{m.senderName}</span>
+                          <span className="font-bold text-slate-900 truncate">{senderDisplayName}</span>
                         )}
                         <span className="text-[10px] text-slate-400 shrink-0">{m.timestamp}</span>
                       </div>
@@ -2322,6 +2349,7 @@ export const WorkspacePage: React.FC = () => {
 
               {filteredDrawerMembers.length > 0 ? (
                 filteredDrawerMembers.map(m => {
+                  const memberName = resolveNameByUid(m.uid, deskProfilesMap, m.name, 'User');
                   const profilePath = buildMemberProfilePath(m.uid, {
                     deskId: effectiveDeskId,
                     from: location.pathname
@@ -2339,12 +2367,12 @@ export const WorkspacePage: React.FC = () => {
                       <div className="flex items-center gap-3 min-w-0">
                         <UserAvatar
                           src={m.avatar}
-                          name={m.name}
+                          name={memberName}
                           className="w-11 h-11 shrink-0"
                           roundedClassName="rounded-xl"
                         />
                         <div className="min-w-0">
-                          <h4 className="font-black text-slate-900 group-hover:text-[#2563EB] transition-colors text-xs truncate">{m.name}</h4>
+                          <h4 className="font-black text-slate-900 group-hover:text-[#2563EB] transition-colors text-xs truncate">{memberName}</h4>
                           <p className="text-[10px] text-slate-500 font-semibold truncate">
                             {m.department || 'Campus'} • {m.year || m.designation || m.role}
                           </p>

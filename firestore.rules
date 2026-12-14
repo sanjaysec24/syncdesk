@@ -229,7 +229,8 @@ service cloud.firestore {
     }
 
     function validUserProfileData(data, userId) {
-      return validOptionalBoundedString(data, 'name', 120)
+      return validOptionalBoundedString(data, 'fullName', 120)
+        && validOptionalBoundedString(data, 'name', 120)
         && validOptionalBoundedString(data, 'department', 120)
         && validOptionalBoundedString(data, 'year', 60)
         && validOptionalBoundedString(data, 'designation', 80)

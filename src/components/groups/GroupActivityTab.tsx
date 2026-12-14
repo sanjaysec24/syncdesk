@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Crown,
@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { GroupActivityItem, GroupTeam } from '../../types';
 import { groupService } from '../../services/groupService';
+import { useUserProfilesMap } from '../../hooks/useUserProfilesMap';
+import { resolveNameByUid } from '../../utils/userDisplayName';
 import { UserAvatar } from '../common/UserAvatar';
 
 interface GroupActivityTabProps {
@@ -40,6 +42,12 @@ export const GroupActivityTab: React.FC<GroupActivityTabProps> = ({ group, isGro
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [retryNonce, setRetryNonce] = useState(0);
+
+  const actorUids = useMemo(
+    () => items.flatMap(item => [item.actorUid, item.targetUid]),
+    [items]
+  );
+  const profilesMap = useUserProfilesMap(actorUids);
 
   useEffect(() => {
     if (!group.id || !isGroupMember) {
@@ -109,6 +117,12 @@ export const GroupActivityTab: React.FC<GroupActivityTabProps> = ({ group, isGro
         <div className="space-y-3">
           {items.map(item => {
             const { icon: CatIcon, style } = getCategoryBadge(item.category);
+            const actorDisplayName = resolveNameByUid(
+              item.actorUid,
+              profilesMap,
+              item.actorName,
+              'User'
+            );
             return (
               <div
                 key={item.id}
@@ -117,7 +131,7 @@ export const GroupActivityTab: React.FC<GroupActivityTabProps> = ({ group, isGro
                 <div className="flex items-start gap-3 min-w-0">
                   <UserAvatar
                     src={item.actorAvatar}
-                    name={item.actorName}
+                    name={actorDisplayName}
                     className="w-9 h-9 shrink-0"
                     roundedClassName="rounded-xl"
                   />
@@ -130,7 +144,7 @@ export const GroupActivityTab: React.FC<GroupActivityTabProps> = ({ group, isGro
                         <span>{item.action}</span>
                       </span>
                       <span className="text-[11px] text-slate-500 font-semibold">
-                        by {item.actorName}
+                        by {actorDisplayName}
                       </span>
                     </div>
                     <p className="text-xs sm:text-sm text-slate-700 font-medium">{item.detail}</p>

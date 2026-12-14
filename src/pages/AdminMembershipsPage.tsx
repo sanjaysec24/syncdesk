@@ -17,6 +17,7 @@ import { db, auth } from '../lib/firebase';
 import { useApp } from '../context/AppContext';
 import { membershipService } from '../services/membershipService';
 import { formatMembershipTimestamp, toTimestampMillis } from '../utils/membershipAdmin';
+import { getDisplayNameInitials, resolveUserDisplayName } from '../utils/userDisplayName';
 import { GroupTeam, Role, User } from '../types';
 import { AdminLayout } from '../components/admin/AdminLayout';
 
@@ -165,7 +166,7 @@ export const AdminMembershipsPage: React.FC = () => {
         deskRoom: params.desk.room || 'Campus Workspace',
         deskPolicy: params.desk.joiningPolicy || 'open',
         uid: params.uid,
-        userName: params.user.name || 'Unknown User',
+        userName: resolveUserDisplayName(params.user, 'User'),
         userEmail: params.user.email || '',
         userRole: role,
         identifier: role === 'faculty' ? params.user.employeeId || '—' : params.user.regNumber || '—',
@@ -370,7 +371,7 @@ export const AdminMembershipsPage: React.FC = () => {
     setActionBanner(null);
 
     const adminUid = auth.currentUser?.uid || currentUser.id;
-    const adminName = currentUser.name?.trim() || auth.currentUser?.email || 'Administrator';
+    const adminName = resolveUserDisplayName(currentUser, 'Administrator');
 
     try {
       if (approve) {
@@ -825,7 +826,7 @@ export const AdminMembershipsPage: React.FC = () => {
                   />
                 ) : (
                   <div className="w-16 h-16 rounded-2xl bg-[#2563EB] text-white text-xl font-bold flex items-center justify-center shrink-0">
-                    {(profileRecord.userName || 'U')[0]?.toUpperCase()}
+                    {getDisplayNameInitials(profileRecord.userName, 'U')}
                   </div>
                 )}
                 <div className="min-w-0">

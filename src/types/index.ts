@@ -34,6 +34,7 @@ export interface UserPrivacySettings {
 
 export interface User {
   id: string;
+  fullName?: string;
   name: string;
   email: string;
   role: Role;
@@ -282,6 +283,7 @@ export interface NotificationItem {
 
 export interface ActivityLogItem {
   id: string;
+  actorUid?: string;
   userName: string;
   userAvatar: string;
   action: string;

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -21,6 +21,8 @@ import {
   validateCloudinaryImageFile
 } from '../../utils/cloudinaryMedia';
 import { buildMemberProfilePath } from '../../utils/memberProfile';
+import { useUserProfilesMap } from '../../hooks/useUserProfilesMap';
+import { resolveNameByUid, resolveUserDisplayName } from '../../utils/userDisplayName';
 import { UserAvatar } from '../common/UserAvatar';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
 
@@ -58,6 +60,9 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
   const [sending, setSending] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [brokenImageIds, setBrokenImageIds] = useState<Record<string, boolean>>({});
+
+  const senderUids = useMemo(() => messages.map(m => m.senderId), [messages]);
+  const profilesMap = useUserProfilesMap(senderUids);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
@@ -162,7 +167,7 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
 
       await chatService.sendMessage({
         senderId: activeUid,
-        senderName: currentUser.name || 'Member',
+        senderName: resolveUserDisplayName(currentUser, 'User'),
         senderAvatar: currentUser.avatar || '',
         senderRole: currentUser.role || 'student',
         content: msgInput.trim(),
@@ -239,6 +244,12 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
           ) : (
             messages.map(msg => {
               const isMe = msg.senderId === activeUid;
+              const senderDisplayName = resolveNameByUid(
+                msg.senderId,
+                profilesMap,
+                msg.senderName,
+                'User'
+              );
               const safeImg =
                 msg.imageUrl && isSafeImageUrl(msg.imageUrl) && !brokenImageIds[msg.id]
                   ? msg.imageUrl
@@ -259,12 +270,12 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
                     <button
                       type="button"
                       onClick={() => navigate(senderProfilePath)}
-                      aria-label={`View profile of ${msg.senderName}`}
+                      aria-label={`View profile of ${senderDisplayName}`}
                       className="shrink-0 rounded-xl cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
                       <UserAvatar
                         src={msg.senderAvatar}
-                        name={msg.senderName}
+                        name={senderDisplayName}
                         className="w-9 h-9 shrink-0 hover:opacity-90 transition-opacity"
                         roundedClassName="rounded-xl"
                       />
@@ -272,7 +283,7 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
                   ) : (
                     <UserAvatar
                       src={msg.senderAvatar}
-                      name={msg.senderName}
+                      name={senderDisplayName}
                       className="w-9 h-9 shrink-0"
                       roundedClassName="rounded-xl"
                     />
@@ -285,10 +296,10 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
                           onClick={() => navigate(senderProfilePath)}
                           className="font-extrabold text-slate-900 hover:text-[#2563EB] cursor-pointer transition-colors"
                         >
-                          {msg.senderName}
+                          {senderDisplayName}
                         </button>
                       ) : (
-                        <span className="font-extrabold text-slate-900">{msg.senderName}</span>
+                        <span className="font-extrabold text-slate-900">{senderDisplayName}</span>
                       )}
                       <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[9px] font-extrabold text-blue-700 uppercase">
                         {msg.senderRole}

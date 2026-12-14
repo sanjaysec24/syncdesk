@@ -5,6 +5,7 @@ import { AuthBrandingHeader } from '../components/branding/AuthBrandingHeader';
 import { PureBlissBackground } from '../components/welcome/PureBlissBackground';
 import { BackButton } from '../components/common/BackButton';
 import { User, Mail, Lock, Eye, EyeOff, ArrowRight, GraduationCap } from 'lucide-react';
+import { isValidFullNameInput, sanitizeFullNameInput } from '../utils/userDisplayName';
 
 const STUDENT_DEPARTMENTS = [
   'Computer Science & Engineering (CSE)',
@@ -57,8 +58,14 @@ export const StudentRegisterPage: React.FC = () => {
       setAcademicYearError('Please select your academic year.');
     }
 
-    if (!regNumber || !fullName || !email || !password || !confirmPassword) {
+    if (!regNumber || !fullName.trim() || !email || !password || !confirmPassword) {
       setError('Please fill in all required fields.');
+      return;
+    }
+
+    const cleanFullName = sanitizeFullNameInput(fullName);
+    if (!isValidFullNameInput(cleanFullName)) {
+      setError('Please enter your actual full name rather than an email address or placeholder.');
       return;
     }
 
@@ -73,7 +80,11 @@ export const StudentRegisterPage: React.FC = () => {
 
     setLoading(true);
     try {
-      await register(regNumber, email, password, fullName, 'student', { department, year: academicYear });
+      await register(regNumber, email, password, cleanFullName, 'student', {
+        fullName: cleanFullName,
+        department,
+        year: academicYear
+      });
       navigate('/verify-email');
     } catch (err: any) {
       setError(err.message || 'Registration failed. Please try again.');

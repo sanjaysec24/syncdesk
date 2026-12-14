@@ -36,6 +36,11 @@ import { membershipService } from './membershipService';
 import type { MemberAvailabilityRecord, RawTimetableRecord } from './availabilityService';
 import type { PresenceHeartbeatDoc } from './presenceService';
 import { OperationType, handleFirestoreError } from '../utils/firestoreError';
+import { isValidSnapshotDisplayName, sanitizeFullNameInput } from '../utils/userDisplayName';
+
+const resolveActorLabel = (rawName?: string | null, fallback = 'User'): string => {
+  return isValidSnapshotDisplayName(rawName) ? sanitizeFullNameInput(rawName) : fallback;
+};
 
 const wrapFirestoreMutationError = (
   err: unknown,
@@ -299,7 +304,7 @@ export const groupService = {
       detail: params.detail,
       category: params.category,
       actorUid: activeUid,
-      actorName: params.actor.name?.trim() || 'Member',
+      actorName: resolveActorLabel(params.actor.name, 'User'),
       actorAvatar: params.actor.avatar || '',
       targetUid: params.targetUid,
       createdAt: now
@@ -406,7 +411,7 @@ export const groupService = {
         category: 'governance',
         actor: {
           uid: activeUid,
-          name: actor?.name || 'Group Leader',
+          name: resolveActorLabel(actor?.name, 'User'),
           avatar: actor?.avatar || ''
         }
       });
@@ -611,7 +616,7 @@ export const groupService = {
           groupId: params.groupId,
           deskId,
           action: 'Added Group Members',
-          detail: `${params.actor.name || 'Leader'} added ${actuallyAdded.length} member${
+          detail: `${resolveActorLabel(params.actor.name, 'User')} added ${actuallyAdded.length} member${
             actuallyAdded.length === 1 ? '' : 's'
           } from the parent Desk.`,
           category: 'member',
@@ -688,7 +693,7 @@ export const groupService = {
         groupId: params.groupId,
         deskId,
         action: 'Removed Group Member',
-        detail: `${params.actor.name || 'Leader'} removed ${params.targetName || 'member'} from the group.`,
+        detail: `${resolveActorLabel(params.actor.name, 'User')} removed ${resolveActorLabel(params.targetName, 'User')} from the group.`,
         category: 'member',
         actor: params.actor,
         targetUid: params.targetUid
@@ -754,9 +759,10 @@ export const groupService = {
         groupId: params.groupId,
         deskId,
         action: 'Transferred Leadership',
-        detail: `${params.actor.name || 'Leader'} transferred Group Leader role to ${
-          params.nextLeaderName || 'member'
-        }.`,
+        detail: `${resolveActorLabel(params.actor.name, 'User')} transferred Group Leader role to ${resolveActorLabel(
+          params.nextLeaderName,
+          'User'
+        )}.`,
         category: 'leadership',
         actor: params.actor,
         targetUid: params.nextLeaderUid
@@ -813,7 +819,7 @@ export const groupService = {
         groupId: params.groupId,
         deskId,
         action: 'Archived Group',
-        detail: `${params.actor.name || 'Leader'} archived this group.`,
+        detail: `${resolveActorLabel(params.actor.name, 'User')} archived this group.`,
         category: 'governance',
         actor: params.actor
       });
@@ -883,9 +889,11 @@ export const groupService = {
           groupId,
           deskId,
           action: 'Member Joined Group',
-          detail: `${actor?.name || 'A Desk member'} joined the group.`,
+          detail: `${resolveActorLabel(actor?.name, 'User')} joined the group.`,
           category: 'member',
-          actor: actor || { uid: activeUid, name: 'Member' }
+          actor: actor
+            ? { ...actor, name: resolveActorLabel(actor.name, 'User') }
+            : { uid: activeUid, name: 'User' }
         });
       } catch (err) {
         console.warn('Unable to log join group activity:', err);
@@ -925,10 +933,10 @@ export const groupService = {
           groupId,
           deskId,
           action: 'Member Left Group',
-          detail: `${actor?.name || 'Member'} left the group.`,
+          detail: `${resolveActorLabel(actor?.name, 'User')} left the group.`,
           category: 'member' as const,
           actorUid: activeUid,
-          actorName: actor?.name?.trim() || 'Member',
+          actorName: resolveActorLabel(actor?.name, 'User'),
           actorAvatar: actor?.avatar || '',
           createdAt: now
         });
@@ -969,7 +977,7 @@ export const groupService = {
     }
 
     const now = new Date().toISOString();
-    const cleanName = adminName.trim() || 'Administrator';
+    const cleanName = resolveActorLabel(adminName, 'Administrator');
     await updateDoc(groupRef, {
       groupStatus: 'approved',
       status: 'active',
@@ -1038,7 +1046,7 @@ export const groupService = {
     }
 
     const now = new Date().toISOString();
-    const cleanName = adminName.trim() || 'Administrator';
+    const cleanName = resolveActorLabel(adminName, 'Administrator');
     await updateDoc(groupRef, {
       groupStatus: 'rejected',
       status: 'archived',
@@ -1092,7 +1100,7 @@ export const groupService = {
     if (!snap.exists()) throw new Error('Group not found.');
     const existing = snap.data() as GroupTeam;
     const now = new Date().toISOString();
-    const cleanName = adminName.trim() || 'Administrator';
+    const cleanName = resolveActorLabel(adminName, 'Administrator');
 
     await updateDoc(groupRef, {
       status: 'suspended',
@@ -1145,7 +1153,7 @@ export const groupService = {
     if (!snap.exists()) throw new Error('Group not found.');
     const existing = snap.data() as GroupTeam;
     const now = new Date().toISOString();
-    const cleanName = adminName.trim() || 'Administrator';
+    const cleanName = resolveActorLabel(adminName, 'Administrator');
 
     await updateDoc(groupRef, {
       groupStatus: 'approved',
@@ -1257,7 +1265,7 @@ export const groupService = {
       ...(params.resourceUrl?.trim() ? { resourceUrl: params.resourceUrl.trim() } : {}),
       ...(params.resourceLabel?.trim() ? { resourceLabel: params.resourceLabel.trim() } : {}),
       createdBy: activeUid,
-      createdByName: params.actor.name?.trim() || 'Member',
+      createdByName: resolveActorLabel(params.actor.name, 'User'),
       createdByAvatar: params.actor.avatar || '',
       createdAt: now,
       updatedAt: now
@@ -1282,7 +1290,7 @@ export const groupService = {
         groupId: params.groupId,
         deskId: params.deskId,
         action: 'Shared New Project',
-        detail: `${params.actor.name || 'Member'} shared "${cleanTitle}".`,
+        detail: `${resolveActorLabel(params.actor.name, 'User')} shared "${cleanTitle}".`,
         category: 'project',
         actor: params.actor
       });
@@ -1328,7 +1336,7 @@ export const groupService = {
         groupId: params.groupId,
         deskId: params.deskId,
         action: 'Updated Shared Project',
-        detail: `${params.actor.name || 'Member'} updated a shared project.`,
+        detail: `${resolveActorLabel(params.actor.name, 'User')} updated a shared project.`,
         category: 'project',
         actor: params.actor
       });
@@ -1359,7 +1367,7 @@ export const groupService = {
         groupId: params.groupId,
         deskId: params.deskId,
         action: 'Removed Shared Project',
-        detail: `${params.actor.name || 'Leader'} removed "${params.projectTitle}".`,
+        detail: `${resolveActorLabel(params.actor.name, 'User')} removed "${params.projectTitle}".`,
         category: 'project',
         actor: params.actor
       });
@@ -1427,7 +1435,7 @@ export const groupService = {
       priority: params.priority || 'normal',
       pinned: Boolean(params.pinned),
       createdBy: activeUid,
-      createdByName: params.actor.name?.trim() || 'Group Leader',
+      createdByName: resolveActorLabel(params.actor.name, 'User'),
       createdByAvatar: params.actor.avatar || '',
       createdAt: now,
       updatedAt: now
@@ -1452,7 +1460,7 @@ export const groupService = {
         groupId: params.groupId,
         deskId: params.deskId,
         action: 'Posted Announcement',
-        detail: `${params.actor.name || 'Leader'} posted "${cleanTitle}".`,
+        detail: `${resolveActorLabel(params.actor.name, 'User')} posted "${cleanTitle}".`,
         category: 'announcement',
         actor: params.actor
       });
@@ -1507,7 +1515,7 @@ export const groupService = {
         groupId: params.groupId,
         deskId: params.deskId,
         action: 'Updated Announcement',
-        detail: `${params.actor.name || 'Leader'} updated "${cleanTitle}".`,
+        detail: `${resolveActorLabel(params.actor.name, 'User')} updated "${cleanTitle}".`,
         category: 'announcement',
         actor: params.actor
       });
@@ -1538,7 +1546,7 @@ export const groupService = {
         groupId: params.groupId,
         deskId: params.deskId,
         action: 'Deleted Announcement',
-        detail: `${params.actor.name || 'Leader'} removed announcement "${params.title}".`,
+        detail: `${resolveActorLabel(params.actor.name, 'User')} removed announcement "${params.title}".`,
         category: 'announcement',
         actor: params.actor
       });

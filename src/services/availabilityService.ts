@@ -10,6 +10,7 @@ import {
   User
 } from '../types';
 import { ACTIVE_WINDOW_MS, PresenceHeartbeatDoc } from './presenceService';
+import { resolveUserDisplayName } from '../utils/userDisplayName';
 
 export interface TimetableSlotMeta {
   id: FacultyPeriodId;
@@ -318,7 +319,7 @@ export const evaluateMemberForSlot = (
   if (!user && !record.timetable) {
     return {
       uid: record.uid,
-      name: 'Desk Member',
+      name: 'User',
       role,
       department: '',
       avatar: '',
@@ -351,7 +352,7 @@ export const evaluateMemberForSlot = (
 
   return {
     uid: record.uid,
-    name: user?.name || 'Desk Member',
+    name: resolveUserDisplayName(user, 'User'),
     role,
     department: user?.department || '',
     year: user?.year,
@@ -419,7 +420,7 @@ export const computeCurrentLiveAvailability = (
       unavailableCount += 1;
       return {
         uid: record.uid,
-        name: 'Desk Member',
+        name: 'User',
         role,
         department: '',
         avatar: '',
@@ -455,7 +456,7 @@ export const computeCurrentLiveAvailability = (
 
     return {
       uid: record.uid,
-      name: user?.name || 'Desk Member',
+      name: resolveUserDisplayName(user, 'User'),
       role,
       department: user?.department || '',
       year: user?.year,

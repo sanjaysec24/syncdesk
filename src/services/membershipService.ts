@@ -22,6 +22,7 @@ import {
   buildMembershipRejectionWrites,
   stripUndefinedDeep
 } from '../utils/membershipAdmin';
+import { isValidSnapshotDisplayName, sanitizeFullNameInput } from '../utils/userDisplayName';
 
 export interface UserDeskMembershipState {
   activeDeskIds: string[];
@@ -544,11 +545,16 @@ export const membershipService = {
       }
     });
 
-    const cleanAdminName = params.adminName.trim() || auth.currentUser?.email || 'Administrator';
+    const cleanAdminName = isValidSnapshotDisplayName(params.adminName)
+      ? sanitizeFullNameInput(params.adminName)
+      : 'Administrator';
+    const cleanUserName = isValidSnapshotDisplayName(params.userName)
+      ? sanitizeFullNameInput(params.userName)
+      : 'User';
     await addDoc(collection(db, 'activityLogs'), {
       action: 'Approved Desk Membership',
-      target: `${params.userName} (${params.deskName})`,
-      summary: `Administrator ${cleanAdminName} approved ${params.userName} for desk ${params.deskName}.`,
+      target: `${cleanUserName} (${params.deskName})`,
+      summary: `Administrator ${cleanAdminName} approved ${cleanUserName} for desk ${params.deskName}.`,
       deskId: params.deskId,
       deskName: params.deskName,
       targetUid: params.uid,
@@ -636,13 +642,18 @@ export const membershipService = {
       }
     });
 
-    const cleanAdminName = params.adminName.trim() || auth.currentUser?.email || 'Administrator';
+    const cleanAdminName = isValidSnapshotDisplayName(params.adminName)
+      ? sanitizeFullNameInput(params.adminName)
+      : 'Administrator';
+    const cleanUserName = isValidSnapshotDisplayName(params.userName)
+      ? sanitizeFullNameInput(params.userName)
+      : 'User';
     await addDoc(collection(db, 'activityLogs'), {
       action: 'Rejected Desk Membership',
-      target: `${params.userName} (${params.deskName})`,
+      target: `${cleanUserName} (${params.deskName})`,
       summary: cleanReason
-        ? `Administrator ${cleanAdminName} rejected ${params.userName} for desk ${params.deskName}. Reason: ${cleanReason}`
-        : `Administrator ${cleanAdminName} rejected ${params.userName} for desk ${params.deskName}.`,
+        ? `Administrator ${cleanAdminName} rejected ${cleanUserName} for desk ${params.deskName}. Reason: ${cleanReason}`
+        : `Administrator ${cleanAdminName} rejected ${cleanUserName} for desk ${params.deskName}.`,
       deskId: params.deskId,
       deskName: params.deskName,
       targetUid: params.uid,
@@ -727,11 +738,16 @@ export const membershipService = {
       }
     });
 
-    const cleanAdminName = params.adminName.trim() || 'Administrator';
+    const cleanAdminName = isValidSnapshotDisplayName(params.adminName)
+      ? sanitizeFullNameInput(params.adminName)
+      : 'Administrator';
+    const cleanUserName = isValidSnapshotDisplayName(params.userName)
+      ? sanitizeFullNameInput(params.userName)
+      : 'User';
     await addDoc(collection(db, 'activityLogs'), {
       action: 'Removed Desk Member',
-      target: `${params.userName} (${params.deskName})`,
-      summary: `Administrator ${cleanAdminName} removed ${params.userName} from desk ${params.deskName}.`,
+      target: `${cleanUserName} (${params.deskName})`,
+      summary: `Administrator ${cleanAdminName} removed ${cleanUserName} from desk ${params.deskName}.`,
       deskId: params.deskId,
       deskName: params.deskName,
       targetUid: params.uid,

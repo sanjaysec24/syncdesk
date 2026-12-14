@@ -17,6 +17,7 @@ import {
   buildAnnouncementUpdatePayload,
   filterVisibleAnnouncementsForRole
 } from '../utils/announcementAdmin';
+import { isValidSnapshotDisplayName, sanitizeFullNameInput } from '../utils/userDisplayName';
 
 export interface AnnouncementItem {
   id: string;
@@ -105,7 +106,9 @@ export const announcementService = {
     const now = new Date().toISOString();
     const uid = auth.currentUser?.uid || 'admin';
     const docRef = doc(collection(db, 'announcements'));
-    const cleanActor = actorName.trim() || 'Administrator';
+    const cleanActor = isValidSnapshotDisplayName(actorName)
+      ? sanitizeFullNameInput(actorName)
+      : 'Administrator';
 
     const item = buildAnnouncementCreatePayload(payload, docRef.id, cleanActor, uid, now);
     await setDoc(docRef, item);
@@ -133,7 +136,9 @@ export const announcementService = {
     const now = new Date().toISOString();
     const uid = auth.currentUser?.uid || 'admin';
     const ref = doc(db, 'announcements', id);
-    const cleanActor = actorName.trim() || 'Administrator';
+    const cleanActor = isValidSnapshotDisplayName(actorName)
+      ? sanitizeFullNameInput(actorName)
+      : 'Administrator';
 
     const updateData = buildAnnouncementUpdatePayload(payload, now);
     await updateDoc(ref, updateData);
@@ -163,7 +168,9 @@ export const announcementService = {
   async deleteAnnouncement(id: string, title: string, actorName: string): Promise<void> {
     const now = new Date().toISOString();
     const uid = auth.currentUser?.uid || 'admin';
-    const cleanActor = actorName.trim() || 'Administrator';
+    const cleanActor = isValidSnapshotDisplayName(actorName)
+      ? sanitizeFullNameInput(actorName)
+      : 'Administrator';
     await deleteDoc(doc(db, 'announcements', id));
 
     await addDoc(collection(db, 'activityLogs'), {

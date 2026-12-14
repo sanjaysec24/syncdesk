@@ -6,6 +6,12 @@ import { presenceService } from '../services/presenceService';
 import { auth, db } from '../lib/firebase';
 import { collection, onSnapshot, addDoc } from 'firebase/firestore';
 import { isUserAccountDeactivated } from '../utils/adminGovernance';
+import {
+  resolveNameByUid,
+  resolveUserDisplayName,
+  sanitizeFullNameInput
+} from '../utils/userDisplayName';
+import { userDirectoryCache } from '../services/userDirectoryCache';
 
 interface UpdateProfileOptions {
   throwOnError?: boolean;
@@ -52,6 +58,7 @@ interface AppContextType {
 
 const UNAUTHENTICATED_USER: User = {
   id: '',
+  fullName: '',
   name: '',
   email: '',
   role: 'student',
@@ -118,6 +125,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       strictProfile.role === 'admin' ? { ...strictProfile, role: 'student', adminTier: undefined } : strictProfile;
 
     const resolved = await onboardingService.syncAndResolveUserOnboarding(uid, safeProfile);
+    userDirectoryCache.seedProfiles([resolved.user]);
     setCurrentUser(resolved.user);
     setIsAuthenticated(true);
     return resolved.user;
@@ -203,11 +211,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsub = onSnapshot(
       collection(db, 'activityLogs'),
       snapshot => {
+        const cachedMap = userDirectoryCache.getSnapshotMap();
         const list = snapshot.docs.map(d => {
           const data = d.data();
+          const actorUid = typeof data.actorUid === 'string' ? data.actorUid : '';
           return {
             id: d.id,
-            userName: data.userName || 'Member',
+            actorUid,
+            userName: resolveNameByUid(actorUid, cachedMap, data.userName, 'User'),
             userAvatar: data.userAvatar || '',
             action: data.action || 'Activity',
             target: data.target || '',
@@ -249,6 +260,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         collection(db, 'users'),
         snapshot => {
           const list = snapshot.docs.map(d => ({ ...d.data(), id: d.id } as User));
+          userDirectoryCache.seedProfiles(list);
           setUsers(list);
         },
         err => {
@@ -258,10 +270,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return () => unsub();
     } else {
       if (currentUser.id) {
+        userDirectoryCache.seedProfiles([currentUser]);
         setUsers([currentUser]);
       }
     }
-  }, [isAuthenticated, verifiedAdminTier, currentUser.id]);
+  }, [isAuthenticated, verifiedAdminTier, currentUser]);
 
   const retryLoadProfile = async () => {
     const uid = auth.currentUser?.uid;
@@ -321,7 +334,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setVerifiedAdminTier(null);
     authFlowInProgressRef.current = true;
     try {
-      const newUser = await authService.registerUser(username, email, pass, { name, role, ...extraFields });
+      const cleanName = sanitizeFullNameInput(extraFields?.fullName || name);
+      const newUser = await authService.registerUser(username, email, pass, {
+        ...extraFields,
+        fullName: cleanName,
+        name: cleanName,
+        role
+      });
+      userDirectoryCache.seedProfiles([newUser]);
       setCurrentUser(newUser);
       setIsAuthenticated(true);
       setLoadingAuth(false);
@@ -340,6 +360,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
     await authService.logout();
+    userDirectoryCache.clear();
     setAuthProfileError(null);
     setVerifiedAdminTier(null);
     setIsAuthenticated(false);
@@ -379,7 +400,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!currentUser || !currentUser.id) return;
     const logDoc = {
       actorUid: currentUser.id,
-      userName: currentUser.name || 'Member',
+      userName: resolveUserDisplayName(currentUser, 'User'),
       userAvatar: currentUser.avatar || '',
       action,
       target,
@@ -410,7 +431,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     await chatService.sendMessage({
       senderId: auth.currentUser?.uid || currentUser.id,
-      senderName: currentUser.name || 'Anonymous',
+      senderName: resolveUserDisplayName(currentUser, 'User'),
       senderAvatar: currentUser.avatar || '',
       senderRole: currentUser.role || 'student',
       content: trimmedContent,

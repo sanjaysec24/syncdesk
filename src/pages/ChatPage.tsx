@@ -10,6 +10,8 @@ import {
   validateCloudinaryImageFile
 } from '../utils/cloudinaryMedia';
 import { buildMemberProfilePath } from '../utils/memberProfile';
+import { useUserProfilesMap } from '../hooks/useUserProfilesMap';
+import { resolveNameByUid, resolveUserDisplayName } from '../utils/userDisplayName';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { BackButton } from '../components/common/BackButton';
@@ -53,6 +55,8 @@ export const ChatPage: React.FC = () => {
   const filteredMessages = chatMessages.filter(
     m => m.channelId === activeChannel || (!m.channelId && activeChannel === 'general')
   );
+  const profilesMap = useUserProfilesMap(filteredMessages.map(m => m.senderId));
+  const currentDisplayName = resolveUserDisplayName(currentUser, 'User');
 
   const isMessagingRestricted = Boolean(
     currentUser.restrictions?.messagingRestricted ||
@@ -194,7 +198,7 @@ export const ChatPage: React.FC = () => {
                 <Sparkles className="w-4 h-4 text-indigo-600" /> Active User
               </div>
               <p className="text-slate-600 truncate">
-                Logged in as <span className="font-bold text-indigo-700">{currentUser.name}</span>
+                Logged in as <span className="font-bold text-indigo-700">{currentDisplayName}</span>
               </p>
             </div>
           </div>
@@ -234,6 +238,12 @@ export const ChatPage: React.FC = () => {
                   const senderProfilePath = msg.senderId
                     ? buildMemberProfilePath(msg.senderId, { from: '/chat' })
                     : '';
+                  const senderDisplayName = resolveNameByUid(
+                    msg.senderId,
+                    profilesMap,
+                    msg.senderName,
+                    'User'
+                  );
 
                   return (
                     <div key={msg.id} className={`flex items-start gap-3 ${isMe ? 'flex-row-reverse' : ''}`}>
@@ -241,12 +251,12 @@ export const ChatPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => navigate(senderProfilePath)}
-                          aria-label={`View profile of ${msg.senderName}`}
+                          aria-label={`View profile of ${senderDisplayName}`}
                           className="shrink-0 rounded-xl cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                         >
                           <UserAvatar
                             src={msg.senderAvatar}
-                            name={msg.senderName}
+                            name={senderDisplayName}
                             className="w-10 h-10 shrink-0 hover:opacity-90 transition-opacity"
                             roundedClassName="rounded-xl"
                           />
@@ -254,7 +264,7 @@ export const ChatPage: React.FC = () => {
                       ) : (
                         <UserAvatar
                           src={msg.senderAvatar}
-                          name={msg.senderName}
+                          name={senderDisplayName}
                           className="w-10 h-10 shrink-0"
                           roundedClassName="rounded-xl"
                         />
@@ -267,10 +277,10 @@ export const ChatPage: React.FC = () => {
                               onClick={() => navigate(senderProfilePath)}
                               className="font-bold text-slate-900 hover:text-indigo-600 transition-colors cursor-pointer"
                             >
-                              {msg.senderName}
+                              {senderDisplayName}
                             </button>
                           ) : (
-                            <span className="font-bold text-slate-900">{msg.senderName}</span>
+                            <span className="font-bold text-slate-900">{senderDisplayName}</span>
                           )}
                           <span className="px-1.5 py-0.2 rounded bg-slate-100 text-[10px] font-bold text-indigo-600 uppercase">
                             {msg.senderRole}

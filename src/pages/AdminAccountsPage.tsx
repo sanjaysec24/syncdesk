@@ -14,6 +14,11 @@ import { useApp } from '../context/AppContext';
 import { adminAccountService, AdminAccountRecord } from '../services/adminAccountService';
 import { AdminLayout } from '../components/admin/AdminLayout';
 import { AdminTier } from '../types';
+import {
+  isValidSnapshotDisplayName,
+  resolveUserDisplayName,
+  sanitizeFullNameInput
+} from '../utils/userDisplayName';
 
 export const AdminAccountsPage: React.FC = () => {
   const { currentUser } = useApp();
@@ -70,7 +75,7 @@ export const AdminAccountsPage: React.FC = () => {
     setActionBanner(null);
 
     try {
-      const actorName = currentUser.name || 'Super Admin';
+      const actorName = resolveUserDisplayName(currentUser, 'Administrator');
       await adminAccountService.provisionAdminAccount(
         {
           uid: uidInput.trim(),
@@ -102,7 +107,7 @@ export const AdminAccountsPage: React.FC = () => {
     setActionBanner(null);
 
     try {
-      const actorName = currentUser.name || 'Super Admin';
+      const actorName = resolveUserDisplayName(currentUser, 'Administrator');
 
       if (confirmState.actionType === 'deactivate') {
         if (target.uid === currentUser.id) {
@@ -243,7 +248,11 @@ export const AdminAccountsPage: React.FC = () => {
                       <tr key={admin.uid} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-4 px-5">
                           <div className="flex items-center gap-2">
-                            <span className="text-sm font-extrabold text-[#14264B]">{admin.name || 'Administrator'}</span>
+                            <span className="text-sm font-extrabold text-[#14264B]">
+                              {isValidSnapshotDisplayName(admin.name)
+                                ? sanitizeFullNameInput(admin.name)
+                                : 'Administrator'}
+                            </span>
                             {isSelf && (
                               <span className="px-2 py-0.5 rounded bg-blue-50 text-[#2563EB] text-[10px] font-bold uppercase">
                                 You
@@ -338,7 +347,11 @@ export const AdminAccountsPage: React.FC = () => {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <h4 className="text-sm font-extrabold text-[#14264B] truncate">{admin.name || 'Administrator'}</h4>
+                          <h4 className="text-sm font-extrabold text-[#14264B] truncate">
+                            {isValidSnapshotDisplayName(admin.name)
+                              ? sanitizeFullNameInput(admin.name)
+                              : 'Administrator'}
+                          </h4>
                           {isSelf && (
                             <span className="px-2 py-0.5 rounded bg-blue-50 text-[#2563EB] text-[10px] font-bold uppercase">
                               You
