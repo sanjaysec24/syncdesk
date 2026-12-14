@@ -289,7 +289,7 @@ service cloud.firestore {
         && (request.resource.data.lastActiveAt is int || request.resource.data.lastActiveAt is float)
         && request.resource.data.updatedAt is string
         && (!request.resource.data.keys().hasAny(['role']) || request.resource.data.role in ['admin', 'student', 'faculty']);
-      allow delete: if false;
+      allow delete: if isAdmin();
     }
 
     // =========================================================================

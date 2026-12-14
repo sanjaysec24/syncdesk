@@ -6,6 +6,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   UserCheck,
   UserX,
   X
@@ -13,6 +14,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { adminAccountService, AdminAccountRecord } from '../services/adminAccountService';
 import { AdminLayout } from '../components/admin/AdminLayout';
+import { DataResetModal } from '../components/admin/DataResetModal';
 import { AdminTier } from '../types';
 import {
   isValidSnapshotDisplayName,
@@ -28,6 +30,7 @@ export const AdminAccountsPage: React.FC = () => {
   const [nonce, setNonce] = useState(0);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
   const [emailInput, setEmailInput] = useState('');
   const [uidInput, setUidInput] = useState('');
   const [nameInput, setNameInput] = useState('');
@@ -163,14 +166,26 @@ export const AdminAccountsPage: React.FC = () => {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setModalOpen(true)}
-            className="px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold transition-colors inline-flex items-center gap-2 shrink-0 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Provision New Admin</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setResetModalOpen(true)}
+              className="px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer shadow-2xs"
+              title="Inspect test Student and Faculty accounts and dependencies before production reset"
+            >
+              <Trash2 className="w-4 h-4 text-rose-600" />
+              <span>Student & Faculty Reset Preview</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setModalOpen(true)}
+              className="px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold transition-colors inline-flex items-center gap-2 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Provision New Admin</span>
+            </button>
+          </div>
         </section>
 
         {actionBanner && (
@@ -549,6 +564,13 @@ export const AdminAccountsPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Student & Faculty Safe Reset Modal */}
+      <DataResetModal
+        isOpen={resetModalOpen}
+        currentUser={currentUser}
+        onClose={() => setResetModalOpen(false)}
+      />
     </AdminLayout>
   );
 };

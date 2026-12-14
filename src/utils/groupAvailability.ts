@@ -461,12 +461,16 @@ export const computeGroupSmartAvailability = (
   const activeCell =
     currentInfo.currentDay && currentInfo.currentSlot
       ? matrix[currentInfo.currentDay]?.[currentInfo.currentSlot.id]
-      : matrix['Monday']?.['P1'];
+      : null;
 
-  const freeMembers = activeCell ? activeCell.freeMembers : [];
-  const busyMembers = activeCell ? activeCell.busyMembers : [];
-  const awayMembers = activeCell ? activeCell.awayMembers : [];
-  const evaluated = activeCell ? activeCell.allMembers : [];
+  const defaultEvaluated = scopedRecords.map(rec =>
+    evaluateGroupMemberForSlot(rec, currentInfo.currentDay || 'Monday', currentInfo.currentSlot || GROUP_PERIOD_SLOTS[0], nowMs, false)
+  );
+
+  const freeMembers = isWithinScheduledHours && activeCell ? activeCell.freeMembers : [];
+  const busyMembers = isWithinScheduledHours && activeCell ? activeCell.busyMembers : [];
+  const awayMembers = isWithinScheduledHours && activeCell ? activeCell.awayMembers : defaultEvaluated;
+  const evaluated = isWithinScheduledHours && activeCell ? activeCell.allMembers : defaultEvaluated;
 
   const periodLabel = isWithinScheduledHours
     ? `${currentInfo.currentDay} • ${currentInfo.currentSlot!.id} (${currentInfo.currentSlot!.timeRange})`
@@ -499,9 +503,9 @@ export const computeGroupSmartAvailability = (
     currentDay: currentInfo.currentDay,
     currentSlot: currentInfo.currentSlot,
     totalMembers: uniqueMemberIds.length,
-    freeCount: activeCell ? activeCell.freeCount : 0,
-    busyCount: activeCell ? activeCell.busyCount : 0,
-    awayCount: activeCell ? activeCell.awayCount : 0,
+    freeCount: isWithinScheduledHours && activeCell ? activeCell.freeCount : 0,
+    busyCount: isWithinScheduledHours && activeCell ? activeCell.busyCount : 0,
+    awayCount: isWithinScheduledHours && activeCell ? activeCell.awayCount : uniqueMemberIds.length,
     freeMembers,
     busyMembers,
     awayMembers,
