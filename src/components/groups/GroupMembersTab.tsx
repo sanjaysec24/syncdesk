@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Crown,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { GroupTeam } from '../../types';
 import { GroupEvaluatedMember } from '../../utils/groupAvailability';
+import { buildMemberProfilePath } from '../../utils/memberProfile';
 import { GroupActor, groupService } from '../../services/groupService';
 import { UserAvatar } from '../common/UserAvatar';
 
@@ -40,6 +41,7 @@ export const GroupMembersTab: React.FC<GroupMembersTabProps> = ({
   onStatusBanner
 }) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [search, setSearch] = useState('');
   const [confirmRemoveUid, setConfirmRemoveUid] = useState<string | null>(null);
   const [removingUid, setRemovingUid] = useState<string | null>(null);
@@ -157,6 +159,12 @@ export const GroupMembersTab: React.FC<GroupMembersTabProps> = ({
                 ? 'Busy'
                 : 'Away';
 
+            const profilePath = buildMemberProfilePath(member.uid, {
+              deskId,
+              groupId: group.id,
+              from: location.pathname
+            });
+
             return (
               <div
                 key={member.uid}
@@ -164,17 +172,28 @@ export const GroupMembersTab: React.FC<GroupMembersTabProps> = ({
               >
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                   <div className="flex items-start gap-3.5 min-w-0">
-                    <UserAvatar
-                      src={member.avatar}
-                      name={member.name}
-                      className="w-12 h-12 shrink-0"
-                      roundedClassName="rounded-xl"
-                    />
+                    <button
+                      type="button"
+                      onClick={() => navigate(profilePath)}
+                      aria-label={`View profile of ${member.name}`}
+                      className="shrink-0 rounded-xl cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      <UserAvatar
+                        src={member.avatar}
+                        name={member.name}
+                        className="w-12 h-12 shrink-0 hover:opacity-90 transition-opacity"
+                        roundedClassName="rounded-xl"
+                      />
+                    </button>
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <h4 className="text-sm font-extrabold text-slate-900 truncate">
+                        <button
+                          type="button"
+                          onClick={() => navigate(profilePath)}
+                          className="text-sm font-extrabold text-slate-900 hover:text-[#2563EB] truncate cursor-pointer transition-colors text-left"
+                        >
                           {member.name}
-                        </h4>
+                        </button>
                         {isLeader && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-extrabold">
                             <Crown className="w-3 h-3" />
@@ -220,13 +239,7 @@ export const GroupMembersTab: React.FC<GroupMembersTabProps> = ({
                     )}
                     <button
                       type="button"
-                      onClick={() =>
-                        navigate(
-                          deskId
-                            ? `/desks/${deskId}/members/${member.uid}`
-                            : `/members/${member.uid}`
-                        )
-                      }
+                      onClick={() => navigate(profilePath)}
                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-extrabold cursor-pointer"
                     >
                       <span>Profile</span>

@@ -15,6 +15,12 @@ import { auth } from '../../lib/firebase';
 import { cloudinaryService } from '../../services';
 import { GroupActor, groupService } from '../../services/groupService';
 import { isSafeExternalUrl } from '../../utils/groupGovernance';
+import {
+  CLOUDINARY_IMAGE_ACCEPT,
+  isSafeImageUrl,
+  validateCloudinaryImageFile
+} from '../../utils/cloudinaryMedia';
+import { ImageLightboxModal } from '../common/ImageLightboxModal';
 
 interface GroupProjectsTabProps {
   group: GroupTeam;
@@ -125,12 +131,19 @@ export const GroupProjectsTab: React.FC<GroupProjectsTabProps> = ({
     e.target.value = '';
     if (!file || uploadingImage) return;
 
+    const validationError = validateCloudinaryImageFile(file);
+    if (validationError) {
+      setFormError(validationError);
+      return;
+    }
+
     setFormError('');
     setUploadingImage(true);
     setUploadProgress(0);
     try {
       const result = await cloudinaryService.uploadImage(file, {
         folder: `groups/${group.id}/projects`,
+        fileName: file.name,
         onProgress: pct => setUploadProgress(pct)
       });
       setImageUrl(result.secureUrl);
@@ -155,7 +168,7 @@ export const GroupProjectsTab: React.FC<GroupProjectsTabProps> = ({
       setFormError('Project description is required.');
       return;
     }
-    if (imageUrl.trim() && !isSafeExternalUrl(imageUrl)) {
+    if (imageUrl.trim() && !isSafeImageUrl(imageUrl)) {
       setFormError('Preview image URL must start with https:// or /.');
       return;
     }
@@ -286,7 +299,7 @@ export const GroupProjectsTab: React.FC<GroupProjectsTabProps> = ({
           {projects.map(project => {
             const canEditOrDelete = canModerate || project.createdBy === activeUid;
             const safeImg =
-              project.imageUrl && isSafeExternalUrl(project.imageUrl) ? project.imageUrl : null;
+              project.imageUrl && isSafeImageUrl(project.imageUrl) ? project.imageUrl : null;
             const safeResource =
               project.resourceUrl && isSafeExternalUrl(project.resourceUrl)
                 ? project.resourceUrl
@@ -541,7 +554,7 @@ export const GroupProjectsTab: React.FC<GroupProjectsTabProps> = ({
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    accept={CLOUDINARY_IMAGE_ACCEPT}
                     onChange={handleImageUpload}
                     className="hidden"
                   />
@@ -555,7 +568,7 @@ export const GroupProjectsTab: React.FC<GroupProjectsTabProps> = ({
                     <span>{uploadingImage ? `Uploading ${uploadProgress ?? 0}%` : 'Upload Image'}</span>
                   </button>
                 </div>
-                {imageUrl && isSafeExternalUrl(imageUrl) && (
+                {imageUrl && isSafeImageUrl(imageUrl) && (
                   <img
                     src={imageUrl}
                     alt="Project preview"
@@ -586,29 +599,11 @@ export const GroupProjectsTab: React.FC<GroupProjectsTabProps> = ({
         </div>
       )}
 
-      {lightboxImage && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setLightboxImage(null)}
-        >
-          <button
-            type="button"
-            onClick={() => setLightboxImage(null)}
-            className="fixed top-4 right-4 p-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
-            aria-label="Close project preview"
-          >
-            <X className="w-6 h-6" />
-          </button>
-          <img
-            src={lightboxImage}
-            alt="Project preview zoomed"
-            className="max-w-full max-h-[88vh] rounded-2xl shadow-2xl object-contain"
-            onClick={e => e.stopPropagation()}
-          />
-        </div>
-      )}
+      <ImageLightboxModal
+        imageUrl={lightboxImage}
+        alt="Project preview zoomed"
+        onClose={() => setLightboxImage(null)}
+      />
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { auth } from '../lib/firebase';
 import { deskService, groupService, membershipService } from '../services';
@@ -14,11 +14,13 @@ import {
   isGroupMember
 } from '../utils/groupGovernance';
 import { computeGroupSmartAvailability } from '../utils/groupAvailability';
+import { buildMemberProfilePath } from '../utils/memberProfile';
 import { formatFirestoreErrorMessage } from '../utils/firestoreError';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { BackButton } from '../components/common/BackButton';
 import { UserAvatar } from '../components/common/UserAvatar';
+import { CoverBanner } from '../components/common/CoverBanner';
 import { GroupAvatarBadge } from '../components/groups/GroupAvatarBadge';
 import { SmartAvailabilityCard } from '../components/groups/SmartAvailabilityCard';
 import { AvailabilityDetailModal } from '../components/groups/AvailabilityDetailModal';
@@ -62,6 +64,7 @@ export const GroupWorkspacePage: React.FC = () => {
   const { deskId, groupId } = useParams<{ deskId?: string; groupId: string }>();
   const { currentUser, verifiedAdminTier } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const activeUid = auth.currentUser?.uid || currentUser.id;
   const isAdmin = currentUser.role === 'admin' && Boolean(verifiedAdminTier);
@@ -346,16 +349,25 @@ export const GroupWorkspacePage: React.FC = () => {
         />
 
         {/* Group Hero Header */}
-        <div className="bg-white rounded-[24px] p-6 sm:p-8 shadow-sm border border-slate-200/80 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="flex items-start sm:items-center gap-5 min-w-0">
-            <GroupAvatarBadge
-              name={group.name}
-              avatar={group.avatar}
-              category={group.category}
-              sizeClass="w-20 h-20 sm:w-24 sm:h-24"
-              iconClass="w-9 h-9"
-              roundedClass="rounded-3xl"
-            />
+        <div className="bg-white rounded-[24px] shadow-sm border border-slate-200/80 overflow-hidden">
+          <CoverBanner
+            src={group.coverImage}
+            alt={`${group.name} cover banner`}
+            heightClass="h-28 sm:h-36"
+            showDefaultWhenEmpty
+          />
+          <div className="p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="flex items-start sm:items-center gap-5 min-w-0 -mt-12 sm:-mt-14 relative z-10">
+              <div className="rounded-3xl ring-4 ring-white bg-white shadow-md">
+                <GroupAvatarBadge
+                  name={group.name}
+                  avatar={group.avatar}
+                  category={group.category}
+                  sizeClass="w-20 h-20 sm:w-24 sm:h-24"
+                  iconClass="w-9 h-9"
+                  roundedClass="rounded-3xl"
+                />
+              </div>
             <div className="space-y-2 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="px-3 py-1 rounded-full bg-blue-50 text-blue-700 font-extrabold text-[10px] uppercase tracking-wider border border-blue-100">
@@ -447,6 +459,7 @@ export const GroupWorkspacePage: React.FC = () => {
                 <span>{joiningGroup ? 'Joining...' : 'Join Open Group'}</span>
               </button>
             )}
+          </div>
           </div>
         </div>
 
@@ -628,9 +641,19 @@ export const GroupWorkspacePage: React.FC = () => {
 
                 <div className="space-y-2.5">
                   {smartAvailability.allMembers.slice(0, 6).map(m => (
-                    <div
+                    <button
                       key={m.uid}
-                      className="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-100 gap-2"
+                      type="button"
+                      onClick={() =>
+                        navigate(
+                          buildMemberProfilePath(m.uid, {
+                            deskId: resolvedDeskId,
+                            groupId: group.id,
+                            from: location.pathname
+                          })
+                        )
+                      }
+                      className="w-full text-left flex items-center justify-between p-3 rounded-2xl bg-slate-50 hover:bg-blue-50/60 border border-slate-100 hover:border-blue-200 transition-colors gap-2 cursor-pointer group"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <UserAvatar
@@ -640,7 +663,7 @@ export const GroupWorkspacePage: React.FC = () => {
                           roundedClassName="rounded-xl"
                         />
                         <div className="min-w-0">
-                          <h4 className="font-extrabold text-slate-900 text-xs truncate">
+                          <h4 className="font-extrabold text-slate-900 group-hover:text-[#2563EB] text-xs truncate transition-colors">
                             {m.name}
                           </h4>
                           <p className="text-[10px] text-slate-500 font-semibold truncate">
@@ -665,7 +688,7 @@ export const GroupWorkspacePage: React.FC = () => {
                           {m.category === 'free' ? 'Free' : m.category === 'busy' ? 'Busy' : 'Away'}
                         </span>
                       )}
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -748,6 +771,8 @@ export const GroupWorkspacePage: React.FC = () => {
 
       <AvailabilityDetailModal
         isOpen={availabilityModalOpen}
+        deskId={resolvedDeskId}
+        groupId={group.id}
         groupName={group.name}
         leaderId={group.leaderId}
         summary={smartAvailability}

@@ -1,23 +1,22 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
   Crown,
   LogOut,
   Save,
-  Shield,
-  Upload
+  Shield
 } from 'lucide-react';
 import { GroupTeam, User } from '../../types';
 import { auth } from '../../lib/firebase';
 import { DESK_CATEGORIES } from '../../services/deskService';
-import { cloudinaryService } from '../../services';
 import { GroupActor, groupService } from '../../services/groupService';
 import {
   getLeaveGroupError,
   isGroupArchivedOrSuspended,
   isSafeExternalUrl
 } from '../../utils/groupGovernance';
+import { ImageUploadField } from '../common/ImageUploadField';
 import { GroupAvatarBadge } from './GroupAvatarBadge';
 
 interface GroupSettingsTabProps {
@@ -54,6 +53,9 @@ export const GroupSettingsTab: React.FC<GroupSettingsTabProps> = ({
   const [meetingTime, setMeetingTime] = useState(group.meetingTime || '');
   const [room, setRoom] = useState(group.room || '');
   const [avatar, setAvatar] = useState(group.avatar || '');
+  const [avatarPublicId, setAvatarPublicId] = useState(group.avatarPublicId || '');
+  const [coverImage, setCoverImage] = useState(group.coverImage || '');
+  const [coverImagePublicId, setCoverImagePublicId] = useState(group.coverImagePublicId || '');
   const [joiningPolicy, setJoiningPolicy] = useState<'open' | 'approval' | 'restricted'>(
     group.joiningPolicy || 'approval'
   );
@@ -62,8 +64,8 @@ export const GroupSettingsTab: React.FC<GroupSettingsTabProps> = ({
   );
   const [visibility, setVisibility] = useState<'desk' | 'private'>(group.visibility || 'desk');
 
-  const [uploadingImage, setUploadingImage] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [nextLeaderUid, setNextLeaderUid] = useState('');
@@ -76,8 +78,6 @@ export const GroupSettingsTab: React.FC<GroupSettingsTabProps> = ({
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
   useEffect(() => {
     setName(group.name || '');
     setCategory(group.category || 'AICTE Idea Lab');
@@ -86,6 +86,9 @@ export const GroupSettingsTab: React.FC<GroupSettingsTabProps> = ({
     setMeetingTime(group.meetingTime || '');
     setRoom(group.room || '');
     setAvatar(group.avatar || '');
+    setAvatarPublicId(group.avatarPublicId || '');
+    setCoverImage(group.coverImage || '');
+    setCoverImagePublicId(group.coverImagePublicId || '');
     setJoiningPolicy(group.joiningPolicy || 'approval');
     setAllowMemberInvites(Boolean(group.allowMemberInvites));
     setVisibility(group.visibility || 'desk');
@@ -95,38 +98,11 @@ export const GroupSettingsTab: React.FC<GroupSettingsTabProps> = ({
   const otherMembers = memberUsers.filter(m => m.id !== group.leaderId);
   const leaveBlockedMessage = getLeaveGroupError(group, activeUid);
   const isArchived = isGroupArchivedOrSuspended(group);
-
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || uploadingImage) return;
-
-    setUploadingImage(true);
-    setUploadProgress(0);
-    try {
-      const result = await cloudinaryService.uploadImage(file, {
-        folder: `groups/${group.id}/avatar`,
-        onProgress: pct => setUploadProgress(pct)
-      });
-      setAvatar(result.secureUrl);
-      onStatusBanner({
-        type: 'success',
-        text: 'Group image uploaded to Cloudinary. Click Save Settings to apply.'
-      });
-    } catch (err: any) {
-      onStatusBanner({
-        type: 'error',
-        text: err?.message || 'Unable to upload group image.'
-      });
-    } finally {
-      setUploadingImage(false);
-      setUploadProgress(null);
-    }
-  };
+  const uploadingAnyImage = uploadingAvatar || uploadingCover;
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManage || saving || uploadingImage) return;
+    if (!canManage || saving || uploadingAnyImage) return;
 
     const trimmedName = name.trim();
     if (!trimmedName) {
@@ -135,6 +111,10 @@ export const GroupSettingsTab: React.FC<GroupSettingsTabProps> = ({
     }
     if (avatar.trim() && !isSafeExternalUrl(avatar)) {
       onStatusBanner({ type: 'error', text: 'Group image URL must start with https:// or /.' });
+      return;
+    }
+    if (coverImage.trim() && !isSafeExternalUrl(coverImage)) {
+      onStatusBanner({ type: 'error', text: 'Group cover banner URL must start with https:// or /.' });
       return;
     }
 
@@ -150,13 +130,16 @@ export const GroupSettingsTab: React.FC<GroupSettingsTabProps> = ({
           meetingTime: meetingTime.trim(),
           room: room.trim(),
           avatar: avatar.trim(),
+          avatarPublicId: avatarPublicId.trim(),
+          coverImage: coverImage.trim(),
+          coverImagePublicId: coverImagePublicId.trim(),
           joiningPolicy,
           allowMemberInvites,
           visibility
         },
         actor
       );
-      onStatusBanner({ type: 'success', text: 'Group details and permissions updated.' });
+      onStatusBanner({ type: 'success', text: 'Group details, images, and permissions updated.' });
     } catch (err: any) {
       onStatusBanner({
         type: 'error',
@@ -317,54 +300,46 @@ export const GroupSettingsTab: React.FC<GroupSettingsTabProps> = ({
           </span>
         </div>
 
-        {/* Image Upload & Preview */}
-        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row items-start sm:items-center gap-4">
-          <GroupAvatarBadge
-            name={name || group.name}
-            avatar={avatar}
-            category={category}
-            sizeClass="w-16 h-16"
-            iconClass="w-7 h-7"
+        {/* Thumbnail & Cover Image Uploads */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <ImageUploadField
+            label="Group Thumbnail / Avatar"
+            helperText="Displayed in group cards, sidebar navigation, and workspace headers."
+            variant="thumbnail"
+            folder={`groups/${group.id}/avatar`}
+            value={{ url: avatar, publicId: avatarPublicId }}
+            disabled={saving}
+            urlPlaceholder="Optional https:// image URL"
+            fallbackNode={
+              <GroupAvatarBadge
+                name={name || group.name}
+                avatar=""
+                category={category}
+                sizeClass="w-14 h-14"
+                iconClass="w-6 h-6"
+              />
+            }
+            onChange={next => {
+              setAvatar(next.url);
+              setAvatarPublicId(next.publicId || '');
+            }}
+            onUploadStateChange={setUploadingAvatar}
           />
-          <div className="flex-1 w-full space-y-2">
-            <label className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">
-              Group Image (Cloudinary Upload or HTTPS URL)
-            </label>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                value={avatar}
-                onChange={e => setAvatar(e.target.value)}
-                placeholder="Optional image URL (https://...)"
-                className="flex-1 bg-white border border-slate-200 rounded-xl py-2 px-3 text-xs font-semibold text-slate-900"
-              />
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
-                onChange={handleImageUpload}
-                className="hidden"
-              />
-              <button
-                type="button"
-                disabled={uploadingImage || saving}
-                onClick={() => fileInputRef.current?.click()}
-                className="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                <span>{uploadingImage ? `Uploading ${uploadProgress ?? 0}%` : 'Upload Image'}</span>
-              </button>
-              {avatar && (
-                <button
-                  type="button"
-                  onClick={() => setAvatar('')}
-                  className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
-                >
-                  Use Icon
-                </button>
-              )}
-            </div>
-          </div>
+
+          <ImageUploadField
+            label="Group Cover / Banner Image"
+            helperText="Displayed across the top of the Group Workspace hero card."
+            variant="cover"
+            folder={`groups/${group.id}/cover`}
+            value={{ url: coverImage, publicId: coverImagePublicId }}
+            disabled={saving}
+            urlPlaceholder="Optional https:// cover banner URL"
+            onChange={next => {
+              setCoverImage(next.url);
+              setCoverImagePublicId(next.publicId || '');
+            }}
+            onUploadStateChange={setUploadingCover}
+          />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -496,11 +471,17 @@ export const GroupSettingsTab: React.FC<GroupSettingsTabProps> = ({
         <div className="flex justify-end">
           <button
             type="submit"
-            disabled={saving || uploadingImage}
+            disabled={saving || uploadingAnyImage}
             className="px-6 py-3 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-extrabold shadow-md shadow-blue-500/20 inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
           >
             <Save className="w-4 h-4" />
-            <span>{saving ? 'Saving Settings...' : 'Save Settings'}</span>
+            <span>
+              {uploadingAnyImage
+                ? 'Uploading Image...'
+                : saving
+                ? 'Saving Settings...'
+                : 'Save Settings'}
+            </span>
           </button>
         </div>
       </form>

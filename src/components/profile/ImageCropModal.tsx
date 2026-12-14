@@ -277,7 +277,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
           {uploading && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs font-semibold text-[#2563EB]">
-                <span>Uploading to Firebase Storage...</span>
+                <span>Uploading image to Cloudinary...</span>
                 <span className="tabular-nums">{progress}%</span>
               </div>
               <div className="w-full h-2 rounded-full bg-blue-100 overflow-hidden">

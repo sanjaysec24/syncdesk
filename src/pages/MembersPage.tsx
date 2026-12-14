@@ -1,11 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { auth, db } from '../lib/firebase';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { deskService, membershipService } from '../services';
 import { GroupTeam, Role, User } from '../types';
 import { formatFirestoreErrorMessage } from '../utils/firestoreError';
+import {
+  buildMemberProfilePath,
+  canViewerShowDirectoryPhone
+} from '../utils/memberProfile';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { BackButton } from '../components/common/BackButton';
@@ -27,6 +31,7 @@ export const MembersPage: React.FC = () => {
   const { deskId } = useParams<{ deskId: string }>();
   const { currentUser } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const activeUid = auth.currentUser?.uid || currentUser.id;
 
@@ -393,19 +398,27 @@ export const MembersPage: React.FC = () => {
                 : user.regNumber
                 ? `Reg No: ${user.regNumber}`
                 : null;
-              const hasPhone = Boolean(user.phone && user.phone.trim());
+              const showPhoneAction = canViewerShowDirectoryPhone(user);
+              const profilePath = buildMemberProfilePath(user.id, {
+                deskId: deskId || undefined,
+                from: location.pathname
+              });
+              const locationLabel = user.currentLocation?.trim();
 
               return (
                 <div
                   key={user.id}
-                  onClick={() =>
-                    navigate(
-                      deskId
-                        ? `/desks/${deskId}/members/${user.id}`
-                        : `/members/${user.id}`
-                    )
-                  }
-                  className="bg-white rounded-[24px] p-6 shadow-sm border border-slate-200/80 hover:border-blue-300 transition-all cursor-pointer group flex flex-col justify-between gap-6"
+                  role="link"
+                  tabIndex={0}
+                  onClick={() => navigate(profilePath)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      navigate(profilePath);
+                    }
+                  }}
+                  aria-label={`View profile of ${user.name}`}
+                  className="bg-white rounded-[24px] p-6 shadow-sm border border-slate-200/80 hover:border-blue-300 transition-all cursor-pointer group flex flex-col justify-between gap-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   <div className="space-y-4">
                     <div className="flex items-start justify-between">
@@ -438,9 +451,9 @@ export const MembersPage: React.FC = () => {
                           {user.role}
                         </span>
 
-                        {hasPhone && (
+                        {showPhoneAction && user.phone && (
                           <a
-                            href={`tel:${user.phone?.trim()}`}
+                            href={`tel:${user.phone.trim()}`}
                             onClick={e => e.stopPropagation()}
                             className="w-9 h-9 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 flex items-center justify-center transition-colors shadow-2xs"
                             aria-label={`Call ${user.name}`}
@@ -475,11 +488,17 @@ export const MembersPage: React.FC = () => {
                     )}
                   </div>
 
-                  <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-1.5 text-slate-500 min-w-0">
-                      <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                      <span className="truncate">{user.currentLocation || 'Idea Lab'}</span>
-                    </div>
+                  <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs gap-2">
+                    {locationLabel ? (
+                      <div className="flex items-center gap-1.5 text-slate-500 min-w-0">
+                        <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        <span className="truncate">{locationLabel}</span>
+                      </div>
+                    ) : (
+                      <span className="text-slate-400 font-medium truncate">
+                        {isFaculty ? 'Faculty Member' : 'Student Member'}
+                      </span>
+                    )}
                     <span className="font-extrabold text-blue-600 flex items-center gap-1 group-hover:translate-x-1 transition-transform shrink-0">
                       <span>View Profile</span>
                       <ArrowRight className="w-3.5 h-3.5" />

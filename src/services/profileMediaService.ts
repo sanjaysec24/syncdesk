@@ -7,11 +7,16 @@ import {
 } from 'firebase/storage';
 import { auth, storage } from '../lib/firebase';
 import { UserResume } from '../types';
+import { cloudinaryService } from './cloudinaryService';
+import {
+  CLOUDINARY_IMAGE_ACCEPT,
+  CLOUDINARY_MAX_IMAGE_BYTES,
+  validateCloudinaryImageFile
+} from '../utils/cloudinaryMedia';
 
-export const MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+export const MAX_PROFILE_IMAGE_BYTES = CLOUDINARY_MAX_IMAGE_BYTES;
 export const MAX_RESUME_PDF_BYTES = 5 * 1024 * 1024; // 5 MB
-
-const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+export { CLOUDINARY_IMAGE_ACCEPT };
 
 const sanitizeFileName = (name: string, fallback: string): string => {
   const cleaned = (name || fallback).replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -26,13 +31,7 @@ const assertAuthenticatedUid = (uid: string) => {
 };
 
 export const validateImageFile = (file: File): string | null => {
-  if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
-    return 'Please select a valid JPEG, PNG, or WebP image.';
-  }
-  if (file.size > MAX_PROFILE_IMAGE_BYTES) {
-    return 'Image size must be 5 MB or less.';
-  }
-  return null;
+  return validateCloudinaryImageFile(file);
 };
 
 export const validateResumePdfFile = (file: File): string | null => {
@@ -50,15 +49,15 @@ export const validateResumePdfFile = (file: File): string | null => {
   return null;
 };
 
-const uploadBlobWithProgress = (
+const uploadPdfWithProgress = (
   storagePath: string,
-  fileOrBlob: Blob,
+  file: Blob,
   contentType: string,
   onProgress?: (percent: number) => void
 ): Promise<string> => {
   return new Promise((resolve, reject) => {
     const storageRef = ref(storage, storagePath);
-    const task = uploadBytesResumable(storageRef, fileOrBlob, { contentType });
+    const task = uploadBytesResumable(storageRef, file, { contentType });
 
     task.on(
       'state_changed',
@@ -103,50 +102,44 @@ export const profileMediaService = {
     uid: string,
     blob: Blob,
     fileName = 'avatar.jpg',
-    previousPath?: string,
+    previousPublicId?: string,
     onProgress?: (percent: number) => void
-  ): Promise<{ url: string; storagePath: string }> {
+  ): Promise<{ url: string; publicId: string; storagePath: string }> {
     assertAuthenticatedUid(uid);
-    if (blob.size > MAX_PROFILE_IMAGE_BYTES) {
-      throw new Error('Processed profile photo exceeds 5 MB.');
-    }
-
-    const contentType = blob.type && ALLOWED_IMAGE_TYPES.has(blob.type) ? blob.type : 'image/jpeg';
     const safeName = sanitizeFileName(fileName, 'avatar.jpg');
-    const storagePath = `users/${uid}/avatar/${Date.now()}_${safeName}`;
-
-    const url = await uploadBlobWithProgress(storagePath, blob, contentType, onProgress);
-
-    if (previousPath && previousPath !== storagePath) {
-      await this.deleteStoragePathSafe(previousPath);
-    }
-
-    return { url, storagePath };
+    const result = await cloudinaryService.uploadImage(blob, {
+      folder: `users/${uid}/avatar`,
+      fileName: safeName,
+      previousPublicId,
+      onProgress
+    });
+    return {
+      url: result.secureUrl,
+      publicId: result.publicId,
+      storagePath: ''
+    };
   },
 
   async uploadCoverPhoto(
     uid: string,
     blob: Blob,
     fileName = 'cover.jpg',
-    previousPath?: string,
+    previousPublicId?: string,
     onProgress?: (percent: number) => void
-  ): Promise<{ url: string; storagePath: string }> {
+  ): Promise<{ url: string; publicId: string; storagePath: string }> {
     assertAuthenticatedUid(uid);
-    if (blob.size > MAX_PROFILE_IMAGE_BYTES) {
-      throw new Error('Processed cover image exceeds 5 MB.');
-    }
-
-    const contentType = blob.type && ALLOWED_IMAGE_TYPES.has(blob.type) ? blob.type : 'image/jpeg';
     const safeName = sanitizeFileName(fileName, 'cover.jpg');
-    const storagePath = `users/${uid}/cover/${Date.now()}_${safeName}`;
-
-    const url = await uploadBlobWithProgress(storagePath, blob, contentType, onProgress);
-
-    if (previousPath && previousPath !== storagePath) {
-      await this.deleteStoragePathSafe(previousPath);
-    }
-
-    return { url, storagePath };
+    const result = await cloudinaryService.uploadImage(blob, {
+      folder: `users/${uid}/cover`,
+      fileName: safeName,
+      previousPublicId,
+      onProgress
+    });
+    return {
+      url: result.secureUrl,
+      publicId: result.publicId,
+      storagePath: ''
+    };
   },
 
   async uploadResumePdf(
@@ -164,7 +157,7 @@ export const profileMediaService = {
     const safeName = sanitizeFileName(file.name, 'resume.pdf');
     const storagePath = `users/${uid}/resume/${Date.now()}_${safeName}`;
 
-    const url = await uploadBlobWithProgress(storagePath, file, 'application/pdf', onProgress);
+    const url = await uploadPdfWithProgress(storagePath, file, 'application/pdf', onProgress);
 
     if (previousPath && previousPath !== storagePath) {
       await this.deleteStoragePathSafe(previousPath);

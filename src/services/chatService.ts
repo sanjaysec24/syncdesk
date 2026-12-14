@@ -12,9 +12,10 @@ import {
   Unsubscribe
 } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
-import { ChatMessage } from '../types';
+import { ChatMessage, ChatMessageType } from '../types';
 import { isUserAccountDeactivated } from '../utils/adminGovernance';
-import { getGroupChatChannelId, isSafeExternalUrl } from '../utils/groupGovernance';
+import { getGroupChatChannelId } from '../utils/groupGovernance';
+import { computeChatMessageType, isSafeImageUrl } from '../utils/cloudinaryMedia';
 import { assertNoUndefinedDeep, stripUndefinedDeep } from '../utils/membershipAdmin';
 import { OperationType, handleFirestoreError } from '../utils/firestoreError';
 
@@ -108,6 +109,7 @@ export const chatService = {
     channelId?: string;
     imageUrl?: string;
     imagePublicId?: string;
+    messageType?: ChatMessageType;
     groupId?: string;
     deskId?: string;
     channelType?: ChatMessage['channelType'];
@@ -122,7 +124,7 @@ export const chatService = {
     if (!trimmedContent && !trimmedImageUrl) {
       throw new Error('Enter a message or attach an image before sending.');
     }
-    if (trimmedImageUrl && !isSafeExternalUrl(trimmedImageUrl)) {
+    if (trimmedImageUrl && !isSafeImageUrl(trimmedImageUrl)) {
       throw new Error('Attachment image URL must use https://.');
     }
 
@@ -144,6 +146,7 @@ export const chatService = {
     const resolvedChannelId = message.groupId
       ? getGroupChatChannelId(message.groupId)
       : message.channelId || 'general';
+    const messageType = message.messageType || computeChatMessageType(trimmedContent, trimmedImageUrl);
 
     const payload = stripUndefinedDeep({
       senderId: message.senderId,
@@ -151,6 +154,7 @@ export const chatService = {
       senderAvatar: message.senderAvatar || '',
       senderRole: message.senderRole || 'student',
       content: trimmedContent,
+      messageType,
       ...(trimmedImageUrl ? { imageUrl: trimmedImageUrl } : {}),
       ...(message.imagePublicId ? { imagePublicId: message.imagePublicId } : {}),
       channelId: resolvedChannelId,

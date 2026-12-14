@@ -259,6 +259,32 @@ const RequireRole: React.FC<{
   return <>{children}</>;
 };
 
+const RequireMemberProfileAccess: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { currentUser, isAuthenticated, loadingAuth, authProfileError, verifiedAdminTier } = useApp();
+
+  if (loadingAuth) return <AuthLoadingFallback />;
+  if (!isAuthenticated || !auth.currentUser) {
+    return <Navigate to="/" replace />;
+  }
+  if (authProfileError) return <AuthProfileErrorFallback />;
+  if (!currentUser.id) return <AuthLoadingFallback />;
+
+  if (currentUser.role === 'admin' && verifiedAdminTier) {
+    return <>{children}</>;
+  }
+
+  if (currentUser.role !== 'student' && currentUser.role !== 'faculty') {
+    return <Navigate to="/" replace />;
+  }
+
+  const requiredStep = resolveOnboardingStep(currentUser, Boolean(auth.currentUser?.emailVerified));
+  if (requiredStep !== 'completed') {
+    return <Navigate to={getRouteForOnboardingStep(currentUser.role, requiredStep)} replace />;
+  }
+
+  return <>{children}</>;
+};
+
 export default function App() {
   return (
     <AppProvider>
@@ -342,7 +368,9 @@ export default function App() {
           <Route path="/admin/*" element={<RequireAdmin><Navigate to="/admin/dashboard" replace /></RequireAdmin>} />
           <Route path="/members" element={<RequireRole allowedRoles={['student', 'faculty']}><MembersPage /></RequireRole>} />
           <Route path="/desks/:deskId/members" element={<RequireRole allowedRoles={['student', 'faculty']}><MembersPage /></RequireRole>} />
-          <Route path="/members/:id" element={<RequireRole allowedRoles={['student', 'faculty']}><MemberProfilePage /></RequireRole>} />
+          <Route path="/members/:id" element={<RequireMemberProfileAccess><MemberProfilePage /></RequireMemberProfileAccess>} />
+          <Route path="/desks/:deskId/members/:id" element={<RequireMemberProfileAccess><MemberProfilePage /></RequireMemberProfileAccess>} />
+          <Route path="/desks/:deskId/groups/:groupId/members/:id" element={<RequireMemberProfileAccess><MemberProfilePage /></RequireMemberProfileAccess>} />
           <Route path="/groups" element={<RequireRole allowedRoles={['student', 'faculty']}><GroupsPage /></RequireRole>} />
           <Route path="/groups/:groupId" element={<RequireRole allowedRoles={['student', 'faculty']}><GroupWorkspacePage /></RequireRole>} />
           <Route path="/desks/:deskId/groups" element={<RequireRole allowedRoles={['student', 'faculty']}><GroupsPage /></RequireRole>} />

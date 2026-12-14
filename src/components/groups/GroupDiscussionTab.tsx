@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   ImagePlus,
@@ -11,8 +12,17 @@ import {
 import { ChatMessage, GroupTeam, User } from '../../types';
 import { auth } from '../../lib/firebase';
 import { chatService, cloudinaryService } from '../../services';
-import { isSafeExternalUrl } from '../../utils/groupGovernance';
+import {
+  CLOUDINARY_IMAGE_ACCEPT,
+  computeChatMessageType,
+  createLocalPreviewUrl,
+  isSafeImageUrl,
+  revokeLocalPreviewUrl,
+  validateCloudinaryImageFile
+} from '../../utils/cloudinaryMedia';
+import { buildMemberProfilePath } from '../../utils/memberProfile';
 import { UserAvatar } from '../common/UserAvatar';
+import { ImageLightboxModal } from '../common/ImageLightboxModal';
 
 interface GroupDiscussionTabProps {
   group: GroupTeam;
@@ -29,6 +39,8 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
   isGroupActive,
   isGroupMember
 }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const activeUid = auth.currentUser?.uid || currentUser.id;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,16 +48,20 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
   const [retryNonce, setRetryNonce] = useState(0);
 
   const [msgInput, setMsgInput] = useState('');
-  const [attachedImageUrl, setAttachedImageUrl] = useState('');
-  const [attachedPublicId, setAttachedPublicId] = useState('');
+  const [pendingAttachment, setPendingAttachment] = useState<{
+    file: File;
+    previewUrl: string;
+  } | null>(null);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [sendError, setSendError] = useState('');
   const [sending, setSending] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [brokenImageIds, setBrokenImageIds] = useState<Record<string, boolean>>({});
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const feedEndRef = useRef<HTMLDivElement | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
 
   const isMessagingRestricted = Boolean(
     currentUser.restrictions?.messagingRestricted ||
@@ -81,55 +97,89 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
 
-  const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  useEffect(() => {
+    return () => {
+      if (previewUrlRef.current) {
+        revokeLocalPreviewUrl(previewUrlRef.current);
+        previewUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  const clearPendingAttachment = () => {
+    if (previewUrlRef.current) {
+      revokeLocalPreviewUrl(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+    setPendingAttachment(null);
+  };
+
+  const handleImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || uploadingImage) return;
+    if (!file || uploadingImage || sending) return;
+
+    const validationError = validateCloudinaryImageFile(file);
+    if (validationError) {
+      setSendError(validationError);
+      return;
+    }
 
     setSendError('');
-    setUploadingImage(true);
-    setUploadProgress(0);
-    try {
-      const result = await cloudinaryService.uploadImage(file, {
-        folder: `groups/${group.id}/chat`,
-        onProgress: pct => setUploadProgress(pct)
-      });
-      setAttachedImageUrl(result.secureUrl);
-      setAttachedPublicId(result.publicId);
-    } catch (err: any) {
-      setSendError(err?.message || 'Unable to upload image attachment.');
-    } finally {
-      setUploadingImage(false);
-      setUploadProgress(null);
+    if (previewUrlRef.current) {
+      revokeLocalPreviewUrl(previewUrlRef.current);
     }
+    const previewUrl = createLocalPreviewUrl(file);
+    previewUrlRef.current = previewUrl;
+    setPendingAttachment({ file, previewUrl });
   };
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (sending || uploadingImage) return;
     if (!isGroupMember || !isGroupActive || isMessagingRestricted) return;
-    if (!msgInput.trim() && !attachedImageUrl.trim()) return;
+    if (!msgInput.trim() && !pendingAttachment) return;
 
     setSendError('');
     setSending(true);
+    let imageUrl = '';
+    let imagePublicId = '';
+
     try {
+      if (pendingAttachment) {
+        setUploadingImage(true);
+        setUploadProgress(0);
+        const result = await cloudinaryService.uploadImage(pendingAttachment.file, {
+          folder: `groups/${group.id}/chat`,
+          fileName: pendingAttachment.file.name,
+          onProgress: pct => setUploadProgress(pct)
+        });
+        imageUrl = result.secureUrl;
+        imagePublicId = result.publicId;
+        setUploadingImage(false);
+        setUploadProgress(null);
+      }
+
       await chatService.sendMessage({
         senderId: activeUid,
         senderName: currentUser.name || 'Member',
         senderAvatar: currentUser.avatar || '',
         senderRole: currentUser.role || 'student',
         content: msgInput.trim(),
-        ...(attachedImageUrl ? { imageUrl: attachedImageUrl, imagePublicId: attachedPublicId } : {}),
+        ...(imageUrl ? { imageUrl, imagePublicId } : {}),
+        messageType: computeChatMessageType(msgInput, imageUrl),
         groupId: group.id,
         deskId,
         channelType: 'group'
       });
+
       setMsgInput('');
-      setAttachedImageUrl('');
-      setAttachedPublicId('');
+      clearPendingAttachment();
     } catch (err: any) {
       setSendError(err?.message || 'Failed to send team message.');
     } finally {
+      setUploadingImage(false);
+      setUploadProgress(null);
       setSending(false);
     }
   };
@@ -190,21 +240,56 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
             messages.map(msg => {
               const isMe = msg.senderId === activeUid;
               const safeImg =
-                msg.imageUrl && isSafeExternalUrl(msg.imageUrl) ? msg.imageUrl : null;
+                msg.imageUrl && isSafeImageUrl(msg.imageUrl) && !brokenImageIds[msg.id]
+                  ? msg.imageUrl
+                  : null;
+              const senderProfilePath = msg.senderId
+                ? buildMemberProfilePath(msg.senderId, {
+                    deskId,
+                    groupId: group.id,
+                    from: location.pathname
+                  })
+                : null;
               return (
                 <div
                   key={msg.id}
                   className={`flex items-start gap-2.5 ${isMe ? 'flex-row-reverse' : ''}`}
                 >
-                  <UserAvatar
-                    src={msg.senderAvatar}
-                    name={msg.senderName}
-                    className="w-9 h-9 shrink-0"
-                    roundedClassName="rounded-xl"
-                  />
+                  {senderProfilePath ? (
+                    <button
+                      type="button"
+                      onClick={() => navigate(senderProfilePath)}
+                      aria-label={`View profile of ${msg.senderName}`}
+                      className="shrink-0 rounded-xl cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      <UserAvatar
+                        src={msg.senderAvatar}
+                        name={msg.senderName}
+                        className="w-9 h-9 shrink-0 hover:opacity-90 transition-opacity"
+                        roundedClassName="rounded-xl"
+                      />
+                    </button>
+                  ) : (
+                    <UserAvatar
+                      src={msg.senderAvatar}
+                      name={msg.senderName}
+                      className="w-9 h-9 shrink-0"
+                      roundedClassName="rounded-xl"
+                    />
+                  )}
                   <div className={`max-w-[80%] sm:max-w-md space-y-1 ${isMe ? 'items-end flex flex-col' : ''}`}>
                     <div className="flex items-center gap-1.5 text-[11px]">
-                      <span className="font-extrabold text-slate-900">{msg.senderName}</span>
+                      {senderProfilePath ? (
+                        <button
+                          type="button"
+                          onClick={() => navigate(senderProfilePath)}
+                          className="font-extrabold text-slate-900 hover:text-[#2563EB] cursor-pointer transition-colors"
+                        >
+                          {msg.senderName}
+                        </button>
+                      ) : (
+                        <span className="font-extrabold text-slate-900">{msg.senderName}</span>
+                      )}
                       <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[9px] font-extrabold text-blue-700 uppercase">
                         {msg.senderRole}
                       </span>
@@ -219,7 +304,7 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
                       }`}
                     >
                       {msg.content && <p className="whitespace-pre-wrap break-words">{msg.content}</p>}
-                      {safeImg && (
+                      {safeImg ? (
                         <button
                           type="button"
                           onClick={() => setLightboxImage(safeImg)}
@@ -228,10 +313,18 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
                           <img
                             src={safeImg}
                             alt="Team attachment"
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setBrokenImageIds(prev => ({ ...prev, [msg.id]: true }))
+                            }
                             className="max-h-56 w-auto object-cover rounded-xl"
                           />
                         </button>
-                      )}
+                      ) : msg.imageUrl && brokenImageIds[msg.id] ? (
+                        <p className="text-[11px] opacity-80 italic">
+                          Attachment image unavailable
+                        </p>
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -264,23 +357,28 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
         </div>
       )}
 
-      {attachedImageUrl && (
+      {pendingAttachment && (
         <div className="p-3 rounded-2xl bg-blue-50/70 border border-blue-200 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <img
-              src={attachedImageUrl}
-              alt="Preview attachment"
-              className="w-14 h-14 rounded-xl object-cover border border-white shadow-xs"
+              src={pendingAttachment.previewUrl}
+              alt="Selected attachment preview"
+              className="w-14 h-14 rounded-xl object-cover border border-white shadow-xs shrink-0"
             />
-            <div className="text-xs font-bold text-blue-900">Image ready to send</div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-blue-900 truncate">
+                {pendingAttachment.file.name}
+              </div>
+              <div className="text-[11px] font-medium text-blue-700">
+                Ready to upload &amp; send
+              </div>
+            </div>
           </div>
           <button
             type="button"
-            onClick={() => {
-              setAttachedImageUrl('');
-              setAttachedPublicId('');
-            }}
-            className="p-1.5 rounded-lg bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 cursor-pointer"
+            disabled={sending || uploadingImage}
+            onClick={clearPendingAttachment}
+            className="p-1.5 rounded-lg bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 cursor-pointer disabled:opacity-50"
             aria-label="Remove attached image"
           >
             <X className="w-4 h-4" />
@@ -291,7 +389,7 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
       {uploadingImage && (
         <div className="space-y-1">
           <div className="text-[11px] font-bold text-blue-700">
-            Uploading image... {uploadProgress ?? 0}%
+            Uploading image to Cloudinary... {uploadProgress ?? 0}%
           </div>
           <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
             <div
@@ -307,7 +405,7 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif"
+            accept={CLOUDINARY_IMAGE_ACCEPT}
             onChange={handleImagePick}
             className="hidden"
           />
@@ -315,7 +413,7 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
             type="button"
             disabled={!isGroupActive || isMessagingRestricted || uploadingImage || sending}
             onClick={() => fileInputRef.current?.click()}
-            title="Attach image"
+            title="Attach image (JPEG, PNG, WebP up to 5 MB)"
             aria-label="Attach image to message"
             className="p-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer disabled:opacity-40"
           >
@@ -326,7 +424,7 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
             type="text"
             value={msgInput}
             onChange={e => setMsgInput(e.target.value)}
-            disabled={!isGroupActive || isMessagingRestricted}
+            disabled={!isGroupActive || isMessagingRestricted || sending}
             placeholder={
               !isGroupActive
                 ? 'Messaging unavailable for this group status'
@@ -342,39 +440,21 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
               isMessagingRestricted ||
               sending ||
               uploadingImage ||
-              (!msgInput.trim() && !attachedImageUrl)
+              (!msgInput.trim() && !pendingAttachment)
             }
             className="px-5 py-3.5 rounded-2xl bg-[#2563EB] hover:bg-blue-700 text-white font-extrabold text-xs shadow-md shadow-blue-500/20 flex items-center gap-2 cursor-pointer disabled:opacity-40"
           >
-            <span>{sending ? 'Sending...' : 'Send'}</span>
+            <span>{uploadingImage ? 'Uploading...' : sending ? 'Sending...' : 'Send'}</span>
             <Send className="w-4 h-4" />
           </button>
         </form>
       )}
 
-      {lightboxImage && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setLightboxImage(null)}
-        >
-          <button
-            type="button"
-            onClick={() => setLightboxImage(null)}
-            className="fixed top-4 right-4 p-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
-            aria-label="Close image preview"
-          >
-            <X className="w-6 h-6" />
-          </button>
-          <img
-            src={lightboxImage}
-            alt="Full resolution team attachment"
-            className="max-w-full max-h-[88vh] rounded-2xl shadow-2xl object-contain"
-            onClick={e => e.stopPropagation()}
-          />
-        </div>
-      )}
+      <ImageLightboxModal
+        imageUrl={lightboxImage}
+        alt="Full resolution team attachment"
+        onClose={() => setLightboxImage(null)}
+      />
     </div>
   );
 };

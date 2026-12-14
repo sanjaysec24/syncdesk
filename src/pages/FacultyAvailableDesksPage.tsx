@@ -7,6 +7,8 @@ import { GroupTeam } from '../types';
 import { InstitutionalLogos } from '../components/branding/InstitutionalLogos';
 import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
 import { BackButton } from '../components/common/BackButton';
+import { CoverBanner } from '../components/common/CoverBanner';
+import { DeskIconBadge } from '../components/admin/DeskIconBadge';
 import {
   Users,
   CheckCircle2,
@@ -369,20 +371,29 @@ export const FacultyAvailableDesksPage: React.FC = () => {
                 return (
                   <div
                     key={desk.id}
-                    className="bg-slate-50/70 hover:bg-white rounded-[24px] p-6 border border-slate-200/80 hover:border-blue-300 hover:shadow-xl hover:shadow-blue-950/8 transition-all flex flex-col justify-between space-y-5 relative overflow-hidden"
+                    className="bg-slate-50/70 hover:bg-white rounded-[24px] border border-slate-200/80 hover:border-blue-300 hover:shadow-xl hover:shadow-blue-950/8 transition-all flex flex-col justify-between relative overflow-hidden"
                   >
-                    <div className="absolute top-0 left-0 right-0 h-1.5 bg-[#2563EB]" />
+                    {desk.coverImage ? (
+                      <CoverBanner
+                        src={desk.coverImage}
+                        alt={`${desk.name} cover`}
+                        heightClass="h-24"
+                      />
+                    ) : (
+                      <div className="h-1.5 w-full bg-[#2563EB]" />
+                    )}
 
+                    <div className="p-6 flex-1 flex flex-col justify-between space-y-5">
                     <div className="space-y-4">
                       {/* Icon / Image + Joining Policy */}
                       <div className="flex items-start justify-between gap-3">
-                        <div className="w-14 h-14 rounded-2xl overflow-hidden bg-blue-50 border border-blue-100 flex items-center justify-center shrink-0 shadow-xs">
-                          {desk.avatar ? (
-                            <img src={desk.avatar} alt={desk.name} className="w-full h-full object-cover" />
-                          ) : (
-                            <Building2 className="w-7 h-7 text-[#2563EB]" />
-                          )}
-                        </div>
+                        <DeskIconBadge
+                          name={desk.name}
+                          avatar={desk.avatar}
+                          iconKey={desk.iconKey}
+                          sizeClass="w-14 h-14"
+                          iconClass="w-7 h-7"
+                        />
                         <span className={`px-2.5 py-1 rounded-full font-extrabold text-[10px] uppercase tracking-wider border ${policyBadge.classes}`}>
                           {policyBadge.label}
                         </span>
@@ -478,6 +489,7 @@ export const FacultyAvailableDesksPage: React.FC = () => {
                           )}
                         </button>
                       )}
+                    </div>
                     </div>
                   </div>
                 );

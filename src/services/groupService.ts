@@ -350,6 +350,9 @@ export const groupService = {
     if (group.avatar && !isSafeExternalUrl(group.avatar)) {
       throw new Error('Group image URL must start with https:// or /.');
     }
+    if (group.coverImage && !isSafeExternalUrl(group.coverImage)) {
+      throw new Error('Group cover image URL must start with https:// or /.');
+    }
 
     const now = new Date().toISOString();
     const payload = stripUndefinedDeep({
@@ -374,6 +377,9 @@ export const groupService = {
       members: [activeUid],
       membersCount: 1,
       avatar: (group.avatar || '').trim(),
+      avatarPublicId: (group.avatarPublicId || '').trim(),
+      coverImage: (group.coverImage || '').trim(),
+      coverImagePublicId: (group.coverImagePublicId || '').trim(),
       createdAt: now,
       updatedAt: now,
       updatedBy: activeUid
@@ -416,6 +422,13 @@ export const groupService = {
   ): Promise<void> {
     if (fields.avatar !== undefined && fields.avatar && !isSafeExternalUrl(fields.avatar)) {
       throw new Error('Group image URL must start with https:// or /.');
+    }
+    if (
+      fields.coverImage !== undefined &&
+      fields.coverImage &&
+      !isSafeExternalUrl(fields.coverImage)
+    ) {
+      throw new Error('Group cover image URL must start with https:// or /.');
     }
 
     const activeUid = auth.currentUser?.uid || actor?.uid || '';

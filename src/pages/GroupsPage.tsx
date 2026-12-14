@@ -1,9 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { auth } from '../lib/firebase';
 import {
-  cloudinaryService,
   deskService,
   groupService,
   membershipService
@@ -17,10 +16,13 @@ import {
   isGroupApproved,
   isSafeExternalUrl
 } from '../utils/groupGovernance';
+import { sanitizeCloudinaryFolder } from '../utils/cloudinaryMedia';
 import { formatFirestoreErrorMessage } from '../utils/firestoreError';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { BackButton } from '../components/common/BackButton';
+import { CoverBanner } from '../components/common/CoverBanner';
+import { ImageUploadField } from '../components/common/ImageUploadField';
 import { GroupAvatarBadge } from '../components/groups/GroupAvatarBadge';
 import {
   AlertTriangle,
@@ -34,7 +36,6 @@ import {
   MapPin,
   Plus,
   Search,
-  Upload,
   Users,
   X
 } from 'lucide-react';
@@ -74,12 +75,13 @@ export const GroupsPage: React.FC = () => {
   const [meetingTime, setMeetingTime] = useState('');
   const [joiningPolicy, setJoiningPolicy] = useState<'open' | 'approval' | 'restricted'>('approval');
   const [avatarUrl, setAvatarUrl] = useState('');
-  const [uploadingImage, setUploadingImage] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [avatarPublicId, setAvatarPublicId] = useState('');
+  const [coverImageUrl, setCoverImageUrl] = useState('');
+  const [coverImagePublicId, setCoverImagePublicId] = useState('');
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
   const [createError, setCreateError] = useState('');
   const [creating, setCreating] = useState(false);
-
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const unsubDesks = deskService.subscribeToOfficialDesks(
@@ -227,31 +229,11 @@ export const GroupsPage: React.FC = () => {
       .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   }, [deskGroups, searchTerm, categoryFilter]);
 
-  const handleGroupImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || uploadingImage) return;
-
-    setCreateError('');
-    setUploadingImage(true);
-    setUploadProgress(0);
-    try {
-      const result = await cloudinaryService.uploadImage(file, {
-        folder: `desks/${effectiveDeskId || 'general'}/groups`,
-        onProgress: pct => setUploadProgress(pct)
-      });
-      setAvatarUrl(result.secureUrl);
-    } catch (err: any) {
-      setCreateError(err?.message || 'Unable to upload group image.');
-    } finally {
-      setUploadingImage(false);
-      setUploadProgress(null);
-    }
-  };
+  const uploadingAnyImage = uploadingAvatar || uploadingCover;
 
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (creating || uploadingImage) return;
+    if (creating || uploadingAnyImage) return;
     setCreateError('');
 
     if (!effectiveDeskId || !activeDesk || !hasParentDeskAccess) {
@@ -267,7 +249,11 @@ export const GroupsPage: React.FC = () => {
       return;
     }
     if (avatarUrl.trim() && !isSafeExternalUrl(avatarUrl)) {
-      setCreateError('Group image URL must start with https:// or /.');
+      setCreateError('Group thumbnail URL must start with https:// or /.');
+      return;
+    }
+    if (coverImageUrl.trim() && !isSafeExternalUrl(coverImageUrl)) {
+      setCreateError('Group cover banner URL must start with https:// or /.');
       return;
     }
 
@@ -291,6 +277,9 @@ export const GroupsPage: React.FC = () => {
       status: 'active',
       isActive: true,
       avatar: avatarUrl.trim(),
+      avatarPublicId: avatarPublicId.trim(),
+      coverImage: coverImageUrl.trim(),
+      coverImagePublicId: coverImagePublicId.trim(),
       members: [activeUid]
     };
 
@@ -309,6 +298,9 @@ export const GroupsPage: React.FC = () => {
       setRoom('');
       setMeetingTime('');
       setAvatarUrl('');
+      setAvatarPublicId('');
+      setCoverImageUrl('');
+      setCoverImagePublicId('');
       setJoiningPolicy('approval');
       setShowCreateModal(false);
       setStatusBanner({
@@ -606,10 +598,16 @@ export const GroupsPage: React.FC = () => {
                 <div
                   key={group.id}
                   onClick={() => handleOpenGroup(group)}
-                  className="bg-white rounded-[24px] p-6 sm:p-7 shadow-sm border border-slate-200/80 hover:border-blue-300 transition-all flex flex-col justify-between gap-5 group cursor-pointer"
+                  className="bg-white rounded-[24px] overflow-hidden shadow-sm border border-slate-200/80 hover:border-blue-300 transition-all flex flex-col justify-between group cursor-pointer"
                 >
-                  <div className="space-y-4">
-                    <div className="flex items-start justify-between gap-3">
+                  <CoverBanner
+                    src={group.coverImage}
+                    alt={`${group.name} cover banner`}
+                    heightClass="h-24"
+                  />
+                  <div className="p-6 sm:p-7 flex-1 flex flex-col justify-between gap-5">
+                    <div className="space-y-4">
+                      <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-4 min-w-0">
                         <GroupAvatarBadge
                           name={group.name}
@@ -697,6 +695,7 @@ export const GroupsPage: React.FC = () => {
                       <span>Open Group</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </span>
+                  </div>
                   </div>
                 </div>
               );
@@ -819,49 +818,47 @@ export const GroupsPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Group Image (Cloudinary or URL) */}
-                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">
-                      Group Image (Optional)
-                    </span>
+                {/* Group Thumbnail & Cover Image (Cloudinary or HTTPS URL) */}
+                <ImageUploadField
+                  label="Group Thumbnail / Avatar (Optional)"
+                  helperText="Displayed on group cards and sidebar items."
+                  variant="thumbnail"
+                  folder={`desks/${sanitizeCloudinaryFolder(effectiveDeskId || 'general', 'general')}/groups/avatar`}
+                  value={{ url: avatarUrl, publicId: avatarPublicId }}
+                  disabled={creating}
+                  urlPlaceholder="Optional https:// thumbnail URL"
+                  fallbackNode={
                     <GroupAvatarBadge
                       name={name || 'New Group'}
-                      avatar={avatarUrl}
+                      avatar=""
                       category={category}
-                      sizeClass="w-10 h-10"
-                      iconClass="w-5 h-5"
-                      roundedClass="rounded-xl"
+                      sizeClass="w-14 h-14"
+                      iconClass="w-6 h-6"
                     />
-                  </div>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      type="text"
-                      value={avatarUrl}
-                      onChange={e => setAvatarUrl(e.target.value)}
-                      placeholder="Optional https:// image URL"
-                      className="flex-1 bg-white border border-slate-200 rounded-xl py-2 px-3 text-xs font-semibold text-slate-900"
-                    />
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/gif"
-                      onChange={handleGroupImageUpload}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      disabled={uploadingImage || creating}
-                      onClick={() => fileInputRef.current?.click()}
-                      className="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>
-                        {uploadingImage ? `Uploading ${uploadProgress ?? 0}%` : 'Upload Image'}
-                      </span>
-                    </button>
-                  </div>
-                </div>
+                  }
+                  onChange={next => {
+                    setCreateError('');
+                    setAvatarUrl(next.url);
+                    setAvatarPublicId(next.publicId || '');
+                  }}
+                  onUploadStateChange={setUploadingAvatar}
+                />
+
+                <ImageUploadField
+                  label="Group Cover / Banner Image (Optional)"
+                  helperText="Displayed at the top of group cards and the group workspace."
+                  variant="cover"
+                  folder={`desks/${sanitizeCloudinaryFolder(effectiveDeskId || 'general', 'general')}/groups/cover`}
+                  value={{ url: coverImageUrl, publicId: coverImagePublicId }}
+                  disabled={creating}
+                  urlPlaceholder="Optional https:// cover banner URL"
+                  onChange={next => {
+                    setCreateError('');
+                    setCoverImageUrl(next.url);
+                    setCoverImagePublicId(next.publicId || '');
+                  }}
+                  onUploadStateChange={setUploadingCover}
+                />
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">
@@ -905,10 +902,14 @@ export const GroupsPage: React.FC = () => {
                   </button>
                   <button
                     type="submit"
-                    disabled={creating || uploadingImage}
+                    disabled={creating || uploadingAnyImage}
                     className="px-6 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs shadow-lg shadow-blue-500/25 cursor-pointer disabled:opacity-50"
                   >
-                    {creating ? 'Submitting...' : 'Submit for Approval'}
+                    {uploadingAnyImage
+                      ? 'Uploading Image...'
+                      : creating
+                      ? 'Submitting...'
+                      : 'Submit for Approval'}
                   </button>
                 </div>
               </form>

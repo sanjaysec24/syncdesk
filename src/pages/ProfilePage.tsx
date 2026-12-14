@@ -49,6 +49,7 @@ import { BackButton } from '../components/common/BackButton';
 import { UserAvatar, hasCustomAvatarUrl } from '../components/common/UserAvatar';
 import { ImageCropModal } from '../components/profile/ImageCropModal';
 import { ResumePreviewModal } from '../components/profile/ResumePreviewModal';
+import { CLOUDINARY_IMAGE_ACCEPT, isSafeImageUrl } from '../utils/cloudinaryMedia';
 
 interface ProfilePageProps {
   expectedRole: 'student' | 'faculty';
@@ -183,6 +184,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
   const [mediaUploading, setMediaUploading] = useState(false);
   const [mediaProgress, setMediaProgress] = useState(0);
   const [mediaError, setMediaError] = useState('');
+  const [coverBroken, setCoverBroken] = useState(false);
 
   // Resume state
   const [resumeUploading, setResumeUploading] = useState(false);
@@ -228,6 +230,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
           setProfileUser(merged);
           setCurrentUser(merged);
           setAuthEmailVerified(verifiedFlag);
+          setCoverBroken(false);
         }
         setLoadingProfile(false);
       },
@@ -548,12 +551,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
           uid,
           blob,
           fileName,
-          profileUser.avatarPath,
+          profileUser.avatarPublicId,
           setMediaProgress
         );
         await userService.updateOwnProfile(uid, {
           avatar: result.url,
-          avatarPath: result.storagePath
+          avatarPublicId: result.publicId,
+          avatarPath: ''
         });
         setFeedbackMessage('Profile photo updated.');
       } else {
@@ -561,13 +565,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
           uid,
           blob,
           fileName,
-          profileUser.coverPhotoPath,
+          profileUser.coverPhotoPublicId,
           setMediaProgress
         );
         await userService.updateOwnProfile(uid, {
           coverPhoto: result.url,
-          coverPhotoPath: result.storagePath
+          coverPhotoPublicId: result.publicId,
+          coverPhotoPath: ''
         });
+        setCoverBroken(false);
         setFeedbackMessage('Cover banner updated.');
       }
 
@@ -617,12 +623,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
     setFormError('');
     try {
       if (confirmRemoveTarget === 'avatar') {
-        await profileMediaService.deleteStoragePathSafe(profileUser.avatarPath);
-        await userService.updateOwnProfile(uid, { avatar: '', avatarPath: '' });
+        await userService.updateOwnProfile(uid, { avatar: '', avatarPublicId: '', avatarPath: '' });
         setFeedbackMessage('Profile photo removed.');
       } else if (confirmRemoveTarget === 'cover') {
-        await profileMediaService.deleteStoragePathSafe(profileUser.coverPhotoPath);
-        await userService.updateOwnProfile(uid, { coverPhoto: '', coverPhotoPath: '' });
+        await userService.updateOwnProfile(uid, { coverPhoto: '', coverPhotoPublicId: '', coverPhotoPath: '' });
+        setCoverBroken(false);
         setFeedbackMessage('Cover banner removed.');
       } else if (confirmRemoveTarget === 'resume') {
         await profileMediaService.deleteStoragePathSafe(profileUser.resume?.storagePath);
@@ -642,7 +647,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
     ? profileUser.employeeId || 'Not assigned'
     : profileUser.regNumber || 'Not assigned';
 
-  const hasCoverPhoto = Boolean(profileUser.coverPhoto && profileUser.coverPhoto.trim());
+  const hasCoverPhoto = Boolean(
+    profileUser.coverPhoto && isSafeImageUrl(profileUser.coverPhoto) && !coverBroken
+  );
   const hasAvatarPhoto = hasCustomAvatarUrl(profileUser.avatar);
 
   const visibleEmail = !isPublicView || privacy.showEmail;
@@ -660,14 +667,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
       <input
         ref={avatarInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept={CLOUDINARY_IMAGE_ACCEPT}
         className="hidden"
         onChange={e => handleImageFileSelected(e, 'avatar')}
       />
       <input
         ref={coverInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept={CLOUDINARY_IMAGE_ACCEPT}
         className="hidden"
         onChange={e => handleImageFileSelected(e, 'cover')}
       />
@@ -742,6 +749,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
                 src={profileUser.coverPhoto}
                 alt={`${profileUser.name} cover`}
                 referrerPolicy="no-referrer"
+                onError={() => setCoverBroken(true)}
                 className="w-full h-full object-cover"
               />
             ) : (

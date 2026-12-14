@@ -9,10 +9,9 @@ import {
   updateDoc,
   writeBatch
 } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
-import { auth, db, storage } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
 import { DeskIconKey, GroupTeam, Role } from '../types';
-import { validateImageFile } from './profileMediaService';
+import { cloudinaryService, isSafeImageUrl, sanitizeCloudinaryFolder } from './cloudinaryService';
 
 export interface OfficialFeaturedDesksResult {
   desks: GroupTeam[];
@@ -35,6 +34,9 @@ export interface DeskFormPayload {
   room?: string;
   meetingTime?: string;
   avatar: string;
+  avatarPublicId?: string;
+  coverImage?: string;
+  coverImagePublicId?: string;
   iconKey: DeskIconKey;
   joiningPolicy: 'open' | 'approval' | 'restricted';
   isFeatured: boolean;
@@ -89,13 +91,7 @@ export const isExplicitlyFeaturedOfficialDesk = (desk: GroupTeam): boolean => {
 export const isValidDeskImageUrl = (url: string): boolean => {
   const trimmed = url.trim();
   if (!trimmed) return true;
-  if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
-  try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:';
-  } catch {
-    return false;
-  }
+  return isSafeImageUrl(trimmed);
 };
 
 const formatPolicyLabel = (policy?: GroupTeam['joiningPolicy']): string => {
@@ -148,52 +144,29 @@ export const deskService = {
   async uploadDeskImage(
     deskSlugOrId: string,
     file: File,
-    onProgress?: (percent: number) => void
-  ): Promise<string> {
+    options?: {
+      kind?: 'avatar' | 'cover';
+      previousPublicId?: string;
+      onProgress?: (percent: number) => void;
+    }
+  ): Promise<{ url: string; publicId: string }> {
     if (!auth.currentUser?.uid) {
       throw new Error('Administrator authentication required to upload desk images.');
     }
 
-    const validationError = validateImageFile(file);
-    if (validationError) {
-      throw new Error(validationError);
-    }
-
-    const safeSlug = (deskSlugOrId || 'desk')
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]/g, '-')
-      .replace(/-+/g, '-')
-      .slice(0, 40) || 'desk';
-    const safeFileName = (file.name || 'desk-image.jpg').replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
-    const storagePath = `projects/desks/${safeSlug}/${Date.now()}_${safeFileName}`;
-
-    return new Promise((resolve, reject) => {
-      const storageRef = ref(storage, storagePath);
-      const task = uploadBytesResumable(storageRef, file, {
-        contentType: file.type || 'image/jpeg'
-      });
-
-      task.on(
-        'state_changed',
-        snapshot => {
-          if (snapshot.totalBytes > 0 && onProgress) {
-            onProgress(Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100));
-          }
-        },
-        err => {
-          reject(new Error(err?.message || 'Unable to upload desk image.'));
-        },
-        async () => {
-          try {
-            const downloadUrl = await getDownloadURL(task.snapshot.ref);
-            onProgress?.(100);
-            resolve(downloadUrl);
-          } catch (err: any) {
-            reject(new Error(err?.message || 'Unable to retrieve uploaded desk image URL.'));
-          }
-        }
-      );
+    const safeSlug = sanitizeCloudinaryFolder(deskSlugOrId || 'desk', 'desk');
+    const kind = options?.kind === 'cover' ? 'cover' : 'avatar';
+    const result = await cloudinaryService.uploadImage(file, {
+      folder: `desks/${safeSlug}/${kind}`,
+      fileName: file.name,
+      previousPublicId: options?.previousPublicId,
+      onProgress: options?.onProgress
     });
+
+    return {
+      url: result.secureUrl,
+      publicId: result.publicId
+    };
   },
 
   subscribeToOfficialDesks(
@@ -444,7 +417,10 @@ export const deskService = {
       throw new Error('Please choose a valid joining policy.');
     }
     if (!isValidDeskImageUrl(payload.avatar)) {
-      throw new Error('Desk image URL must start with https:// or /.');
+      throw new Error('Desk thumbnail URL must start with https:// or /.');
+    }
+    if (!isValidDeskImageUrl(payload.coverImage || '')) {
+      throw new Error('Desk cover banner URL must start with https:// or /.');
     }
 
     const canFeature = payload.isActive && payload.isFeatured;
@@ -476,6 +452,9 @@ export const deskService = {
       meetingTime: (payload.meetingTime || '').trim(),
       room: (payload.room || '').trim(),
       avatar: payload.avatar.trim(),
+      avatarPublicId: (payload.avatarPublicId || '').trim(),
+      coverImage: (payload.coverImage || '').trim(),
+      coverImagePublicId: (payload.coverImagePublicId || '').trim(),
       iconKey: payload.iconKey,
       members: [],
       pendingRequests: [],
@@ -523,7 +502,10 @@ export const deskService = {
       throw new Error('Please choose a valid joining policy.');
     }
     if (!isValidDeskImageUrl(payload.avatar)) {
-      throw new Error('Desk image URL must start with https:// or /.');
+      throw new Error('Desk thumbnail URL must start with https:// or /.');
+    }
+    if (!isValidDeskImageUrl(payload.coverImage || '')) {
+      throw new Error('Desk cover banner URL must start with https:// or /.');
     }
 
     const deskDeleted = isSoftDeletedDesk(existingDesk);
@@ -567,6 +549,9 @@ export const deskService = {
       room: (payload.room || '').trim(),
       meetingTime: (payload.meetingTime || '').trim(),
       avatar: payload.avatar.trim(),
+      avatarPublicId: (payload.avatarPublicId || '').trim(),
+      coverImage: (payload.coverImage || '').trim(),
+      coverImagePublicId: (payload.coverImagePublicId || '').trim(),
       iconKey: payload.iconKey,
       joiningPolicy: payload.joiningPolicy,
       isFeatured: canFeature,

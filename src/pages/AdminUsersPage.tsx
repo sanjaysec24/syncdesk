@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Briefcase,
   CheckCircle2,
+  ExternalLink,
   GraduationCap,
   Lock,
   RefreshCw,
@@ -18,6 +20,7 @@ import { auth, db } from '../lib/firebase';
 import { useApp } from '../context/AppContext';
 import { userService } from '../services/userService';
 import { isUserAccountDeactivated } from '../utils/adminGovernance';
+import { buildMemberProfilePath } from '../utils/memberProfile';
 import { User } from '../types';
 import { AdminLayout } from '../components/admin/AdminLayout';
 
@@ -36,6 +39,7 @@ const formatUserDate = (isoString?: string): string => {
 };
 
 export const AdminUsersPage: React.FC = () => {
+  const navigate = useNavigate();
   const { currentUser } = useApp();
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -732,6 +736,21 @@ export const AdminUsersPage: React.FC = () => {
                   </span>
                 </div>
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const targetPath = buildMemberProfilePath(activeSelectedUser.id, {
+                    from: '/admin/users'
+                  });
+                  setDrawerOpen(false);
+                  navigate(targetPath);
+                }}
+                className="w-full py-2.5 px-4 rounded-2xl bg-[#14264B] hover:bg-[#1e3a6d] text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <span>View Full Public Profile</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </button>
 
               {activeSelectedUser.bio && (
                 <div className="space-y-1">

@@ -35,7 +35,16 @@ interface AppContextType {
   activityLogs: ActivityLogItem[];
   addActivityLog: (action: string, target: string, category: ActivityLogItem['category']) => void;
   chatMessages: ChatMessage[];
-  sendChatMessage: (content: string, channelId?: string) => void;
+  sendChatMessage: (
+    content: string,
+    channelId?: string,
+    attachment?: {
+      imageUrl?: string;
+      imagePublicId?: string;
+      deskId?: string;
+      channelType?: ChatMessage['channelType'];
+    }
+  ) => Promise<void>;
   updateUserProfile: (updatedFields: Partial<User>, options?: UpdateProfileOptions) => Promise<void>;
   activeChannel: string;
   setActiveChannel: (channel: string) => void;
@@ -383,20 +392,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const sendChatMessage = (content: string, channelId = activeChannel) => {
-    if (!currentUser || !currentUser.id || !content.trim()) return;
-    if (isUserAccountDeactivated(currentUser) || currentUser.restrictions?.messagingRestricted) {
-      return;
+  const sendChatMessage = async (
+    content: string,
+    channelId = activeChannel,
+    attachment?: {
+      imageUrl?: string;
+      imagePublicId?: string;
+      deskId?: string;
+      channelType?: ChatMessage['channelType'];
     }
-    chatService.sendMessage({
-      senderId: currentUser.id,
+  ): Promise<void> => {
+    const trimmedContent = content.trim();
+    const trimmedImageUrl = (attachment?.imageUrl || '').trim();
+    if (!currentUser || !currentUser.id || (!trimmedContent && !trimmedImageUrl)) return;
+    if (isUserAccountDeactivated(currentUser) || currentUser.restrictions?.messagingRestricted) {
+      throw new Error('Messaging is currently restricted for your account.');
+    }
+    await chatService.sendMessage({
+      senderId: auth.currentUser?.uid || currentUser.id,
       senderName: currentUser.name || 'Anonymous',
       senderAvatar: currentUser.avatar || '',
       senderRole: currentUser.role || 'student',
-      content: content.trim(),
-      channelId
-    }).catch(err => {
-      console.warn('Error sending chat message:', err);
+      content: trimmedContent,
+      channelId,
+      ...(trimmedImageUrl ? { imageUrl: trimmedImageUrl } : {}),
+      ...(attachment?.imagePublicId ? { imagePublicId: attachment.imagePublicId } : {}),
+      ...(attachment?.deskId ? { deskId: attachment.deskId } : {}),
+      channelType: attachment?.channelType || 'campus'
     });
   };
 

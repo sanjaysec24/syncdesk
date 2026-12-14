@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Archive,
   CheckCircle2,
   Edit3,
+  ExternalLink,
   Layers,
   Lock,
   MoreVertical,
@@ -34,6 +36,7 @@ import {
 import { membershipService } from '../services/membershipService';
 import { GroupTeam, Role, User } from '../types';
 import { formatMembershipTimestamp } from '../utils/membershipAdmin';
+import { buildMemberProfilePath } from '../utils/memberProfile';
 import { AdminLayout } from '../components/admin/AdminLayout';
 import { DeskIconBadge } from '../components/admin/DeskIconBadge';
 import { DeskFormModal } from '../components/admin/DeskFormModal';
@@ -85,6 +88,7 @@ const getPolicyMeta = (policy?: GroupTeam['joiningPolicy']) => {
 };
 
 export const AdminDesksPage: React.FC = () => {
+  const navigate = useNavigate();
   const { currentUser } = useApp();
 
   const [allDesks, setAllDesks] = useState<GroupTeam[]>([]);
@@ -1290,7 +1294,18 @@ export const AdminDesksPage: React.FC = () => {
                       className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-3"
                     >
                       <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const targetPath = buildMemberProfilePath(member.uid, {
+                              deskId: activeDrawerDesk.id,
+                              from: '/admin/desks'
+                            });
+                            setMembersDrawerDesk(null);
+                            navigate(targetPath);
+                          }}
+                          className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+                        >
                           {member.user.avatar ? (
                             <img
                               src={member.user.avatar}
@@ -1303,7 +1318,7 @@ export const AdminDesksPage: React.FC = () => {
                             </div>
                           )}
                           <div className="min-w-0">
-                            <div className="text-sm font-extrabold text-[#14264B] truncate">
+                            <div className="text-sm font-extrabold text-[#14264B] group-hover:text-[#2563EB] transition-colors truncate">
                               {member.user.name || 'Member'}
                             </div>
                             <div className="text-[11px] text-slate-500 truncate">
@@ -1316,18 +1331,35 @@ export const AdminDesksPage: React.FC = () => {
                               </div>
                             ) : null}
                           </div>
-                        </div>
+                        </button>
 
                         {!isConfirming && (
-                          <button
-                            type="button"
-                            disabled={Boolean(removingMemberUid)}
-                            onClick={() => setConfirmRemoveMemberUid(member.uid)}
-                            className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-50"
-                          >
-                            <UserMinus className="w-3.5 h-3.5" />
-                            <span>Remove</span>
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const targetPath = buildMemberProfilePath(member.uid, {
+                                  deskId: activeDrawerDesk.id,
+                                  from: '/admin/desks'
+                                });
+                                setMembersDrawerDesk(null);
+                                navigate(targetPath);
+                              }}
+                              className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-blue-50 hover:border-blue-200 text-[#14264B] text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <span>Profile</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(removingMemberUid)}
+                              onClick={() => setConfirmRemoveMemberUid(member.uid)}
+                              className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-50"
+                            >
+                              <UserMinus className="w-3.5 h-3.5" />
+                              <span>Remove</span>
+                            </button>
+                          </div>
                         )}
                       </div>
 

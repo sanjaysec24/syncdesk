@@ -230,9 +230,17 @@ export const resolveDefaultFallbackPath = (
 
   if (currentPathname.startsWith('/desks/')) {
     const parts = currentPathname.split('/').filter(Boolean);
+    // /desks/:deskId/groups/:groupId/members/:memberId -> /desks/:deskId/groups/:groupId
+    if (parts.length >= 6 && parts[2] === 'groups' && parts[4] === 'members') {
+      return `/desks/${parts[1]}/groups/${parts[3]}`;
+    }
     // /desks/:deskId/groups/:groupId -> /desks/:deskId/groups
     if (parts.length >= 4 && parts[2] === 'groups') {
       return `/desks/${parts[1]}/groups`;
+    }
+    // /desks/:deskId/members/:memberId -> /desks/:deskId/members
+    if (parts.length >= 4 && parts[2] === 'members') {
+      return `/desks/${parts[1]}/members`;
     }
     // /desks/:deskId/groups or /desks/:deskId/members -> /desk/:deskId
     if (parts.length >= 3) {
@@ -245,7 +253,7 @@ export const resolveDefaultFallbackPath = (
   }
 
   if (currentPathname.startsWith('/members/')) {
-    return '/members';
+    return role === 'admin' && verifiedAdminTier ? '/admin/users' : '/members';
   }
 
   if (currentPathname === '/timetable/submit') {

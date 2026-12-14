@@ -44,8 +44,10 @@ export interface User {
   regNumber?: string;
   employeeId?: string;
   avatar: string;
+  avatarPublicId?: string;
   avatarPath?: string;
   coverPhoto?: string;
+  coverPhotoPublicId?: string;
   coverPhotoPath?: string;
   coverPosition?: string;
   status: 'free' | 'busy' | 'in-class' | 'in-lab' | 'offline';
@@ -182,6 +184,9 @@ export interface GroupTeam {
   meetingTime: string;
   room: string;
   avatar: string;
+  avatarPublicId?: string;
+  coverImage?: string;
+  coverImagePublicId?: string;
   iconKey?: DeskIconKey;
   members: string[]; // user ids
   joiningPolicy?: 'open' | 'approval' | 'restricted';
@@ -285,6 +290,8 @@ export interface ActivityLogItem {
   category: 'timetable' | 'profile' | 'group' | 'admin' | 'security';
 }
 
+export type ChatMessageType = 'text' | 'image' | 'text_image';
+
 export interface ChatMessage {
   id: string;
   senderId: string;
@@ -294,6 +301,7 @@ export interface ChatMessage {
   content: string;
   imageUrl?: string;
   imagePublicId?: string;
+  messageType?: ChatMessageType;
   timestamp: string;
   channelId?: string; // e.g., "general", "idea-lab", "cse-3rd", or "group_<groupId>"
   groupId?: string;

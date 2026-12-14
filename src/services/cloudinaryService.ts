@@ -1,11 +1,28 @@
-export const CLOUDINARY_MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+import {
+  ALLOWED_CLOUDINARY_IMAGE_MIME_TYPES,
+  CLOUDINARY_IMAGE_ACCEPT,
+  CLOUDINARY_MAX_IMAGE_BYTES,
+  createLocalPreviewUrl,
+  isCloudinaryMediaUrl,
+  isSafeImageUrl,
+  revokeLocalPreviewUrl,
+  sanitizeCloudinaryFolder,
+  trackReplacedCloudinaryAsset,
+  validateCloudinaryImageFile
+} from '../utils/cloudinaryMedia';
 
-export const ALLOWED_CLOUDINARY_IMAGE_TYPES = [
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif'
-] as const;
+export {
+  ALLOWED_CLOUDINARY_IMAGE_MIME_TYPES,
+  CLOUDINARY_IMAGE_ACCEPT,
+  CLOUDINARY_MAX_IMAGE_BYTES,
+  createLocalPreviewUrl,
+  isCloudinaryMediaUrl,
+  isSafeImageUrl,
+  revokeLocalPreviewUrl,
+  sanitizeCloudinaryFolder,
+  trackReplacedCloudinaryAsset,
+  validateCloudinaryImageFile
+};
 
 export interface CloudinaryUploadResult {
   secureUrl: string;
@@ -14,33 +31,30 @@ export interface CloudinaryUploadResult {
   height?: number;
   bytes: number;
   format?: string;
+  previousPublicIdRetained?: string | null;
 }
 
 export interface CloudinaryUploadOptions {
   folder?: string;
+  fileName?: string;
+  previousPublicId?: string;
   onProgress?: (percent: number) => void;
   signal?: AbortSignal;
 }
 
-const getCloudinaryConfig = (): { cloudName: string; uploadPreset: string } => {
-  const cloudName = String(import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || '').trim();
-  const uploadPreset = String(import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || '').trim();
+export const getCloudinaryConfig = (): { cloudName: string; uploadPreset: string } => {
+  const env = typeof import.meta !== 'undefined' && (import.meta as any).env ? (import.meta as any).env : {};
+  const cloudName = String(env.VITE_CLOUDINARY_CLOUD_NAME || '').trim();
+  const uploadPreset = String(env.VITE_CLOUDINARY_UPLOAD_PRESET || '').trim();
   return { cloudName, uploadPreset };
 };
 
-export const validateCloudinaryImageFile = (file: File | null | undefined): string | null => {
-  if (!file) return 'Please choose an image file to upload.';
-  const fileType = (file.type || '').toLowerCase();
-  if (!ALLOWED_CLOUDINARY_IMAGE_TYPES.includes(fileType as any)) {
-    return 'Unsupported image format. Please choose a JPEG, PNG, WebP, or GIF image.';
-  }
-  if (file.size <= 0) {
-    return 'Selected image file is empty.';
-  }
-  if (file.size > CLOUDINARY_MAX_IMAGE_BYTES) {
-    return 'Image exceeds the 5 MB limit. Please select a smaller image.';
-  }
-  return null;
+const ensureFileExtension = (fileName: string, mimeType?: string): string => {
+  const trimmed = (fileName || '').trim() || 'upload';
+  if (/\.(jpg|jpeg|png|webp)$/i.test(trimmed)) return trimmed;
+  if (mimeType === 'image/png') return `${trimmed}.png`;
+  if (mimeType === 'image/webp') return `${trimmed}.webp`;
+  return `${trimmed}.jpg`;
 };
 
 export const cloudinaryService = {
@@ -50,12 +64,28 @@ export const cloudinaryService = {
   },
 
   validateImageFile: validateCloudinaryImageFile,
+  isSafeImageUrl,
+  createPreviewUrl: createLocalPreviewUrl,
+  revokePreviewUrl: revokeLocalPreviewUrl,
 
   async uploadImage(
-    file: File,
+    fileOrBlob: File | Blob,
     options: CloudinaryUploadOptions = {}
   ): Promise<CloudinaryUploadResult> {
-    const validationError = validateCloudinaryImageFile(file);
+    const candidateName =
+      fileOrBlob instanceof File
+        ? fileOrBlob.name
+        : ensureFileExtension(options.fileName || 'image', fileOrBlob?.type);
+
+    const validationError = validateCloudinaryImageFile(
+      fileOrBlob
+        ? {
+            size: fileOrBlob.size,
+            type: fileOrBlob.type,
+            name: candidateName
+          }
+        : null
+    );
     if (validationError) {
       throw new Error(validationError);
     }
@@ -63,23 +93,22 @@ export const cloudinaryService = {
     const { cloudName, uploadPreset } = getCloudinaryConfig();
     if (!cloudName || !uploadPreset) {
       throw new Error(
-        'Cloudinary image upload is not configured yet. Please set VITE_CLOUDINARY_CLOUD_NAME and VITE_CLOUDINARY_UPLOAD_PRESET, or paste a direct https:// image URL.'
+        'Cloudinary upload is not configured. Set VITE_CLOUDINARY_CLOUD_NAME and VITE_CLOUDINARY_UPLOAD_PRESET in your environment.'
       );
     }
 
     const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`;
     const formData = new FormData();
-    formData.append('file', file);
+    if (fileOrBlob instanceof File) {
+      formData.append('file', fileOrBlob);
+    } else {
+      formData.append('file', fileOrBlob, candidateName);
+    }
     formData.append('upload_preset', uploadPreset);
 
-    if (options.folder && options.folder.trim()) {
-      const sanitizedFolder = options.folder
-        .trim()
-        .replace(/[^a-zA-Z0-9/_-]/g, '-')
-        .replace(/^\/+|\/+$/g, '');
-      if (sanitizedFolder) {
-        formData.append('folder', `syncdesk/${sanitizedFolder}`);
-      }
+    const sanitizedFolder = sanitizeCloudinaryFolder(options.folder);
+    if (sanitizedFolder) {
+      formData.append('folder', `syncdesk/${sanitizedFolder}`);
     }
 
     return new Promise((resolve, reject) => {
@@ -96,7 +125,7 @@ export const cloudinaryService = {
         try {
           xhr.abort();
         } catch {
-          // ignore
+          // ignore abort errors
         }
         finishError('Image upload cancelled.');
       };
@@ -135,17 +164,22 @@ export const cloudinaryService = {
           const payload = JSON.parse(xhr.responseText || '{}');
           if (xhr.status >= 200 && xhr.status < 300 && payload.secure_url) {
             settled = true;
+            const secureUrl = String(payload.secure_url);
+            const publicId = String(payload.public_id || '');
+            const replaced = trackReplacedCloudinaryAsset(options.previousPublicId, publicId);
             options.onProgress?.(100);
             resolve({
-              secureUrl: String(payload.secure_url),
-              publicId: String(payload.public_id || ''),
+              secureUrl,
+              publicId,
               width: typeof payload.width === 'number' ? payload.width : undefined,
               height: typeof payload.height === 'number' ? payload.height : undefined,
-              bytes: typeof payload.bytes === 'number' ? payload.bytes : file.size,
-              format: typeof payload.format === 'string' ? payload.format : undefined
+              bytes: typeof payload.bytes === 'number' ? payload.bytes : fileOrBlob.size,
+              format: typeof payload.format === 'string' ? payload.format : undefined,
+              previousPublicIdRetained: replaced.retainedOldPublicId
             });
           } else {
-            const cloudMsg = payload?.error?.message || `Cloudinary upload failed (HTTP ${xhr.status}).`;
+            const cloudMsg =
+              payload?.error?.message || `Cloudinary upload failed (HTTP ${xhr.status}).`;
             finishError(cloudMsg);
           }
         } catch {

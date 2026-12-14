@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { auth } from '../lib/firebase';
 import {
   availabilityService,
+  chatService,
+  cloudinaryService,
   deskService,
   groupService,
   membershipService
@@ -18,16 +20,28 @@ import {
   TIMETABLE_SLOTS,
   TimetableSlotMeta
 } from '../services/availabilityService';
-import { DayOfWeek, GroupTeam, Role, User } from '../types';
+import { ChatMessage, DayOfWeek, GroupTeam, Role, User } from '../types';
 import {
   filterGroupsForDesk,
   isGroupApproved,
   isGroupArchivedOrSuspended
 } from '../utils/groupGovernance';
+import {
+  CLOUDINARY_IMAGE_ACCEPT,
+  computeChatMessageType,
+  createLocalPreviewUrl,
+  isSafeImageUrl,
+  revokeLocalPreviewUrl,
+  validateCloudinaryImageFile
+} from '../utils/cloudinaryMedia';
+import { buildMemberProfilePath } from '../utils/memberProfile';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { BackButton } from '../components/common/BackButton';
 import { UserAvatar } from '../components/common/UserAvatar';
+import { CoverBanner } from '../components/common/CoverBanner';
+import { ImageLightboxModal } from '../components/common/ImageLightboxModal';
+import { DeskIconBadge } from '../components/admin/DeskIconBadge';
 import { GroupAvatarBadge } from '../components/groups/GroupAvatarBadge';
 import {
   Users,
@@ -45,7 +59,10 @@ import {
   Layers,
   Lock,
   AlertTriangle,
-  RefreshCw
+  RefreshCw,
+  ImagePlus,
+  Send,
+  ShieldAlert
 } from 'lucide-react';
 
 interface LiveAvailabilityCardProps {
@@ -645,8 +662,9 @@ const LiveAvailabilityCard: React.FC<LiveAvailabilityCardProps> = ({
 
 export const WorkspacePage: React.FC = () => {
   const { deskId } = useParams<{ deskId: string }>();
-  const { currentUser, verifiedAdminTier, chatMessages, sendChatMessage, updateUserProfile } = useApp();
+  const { currentUser, verifiedAdminTier, updateUserProfile } = useApp();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const activeUid = auth.currentUser?.uid || currentUser.id;
   const isAdmin = currentUser.role === 'admin' && Boolean(verifiedAdminTier);
@@ -845,7 +863,28 @@ export const WorkspacePage: React.FC = () => {
   const [rightTab, setRightTab] = useState<'members' | 'chat' | 'settings'>('members');
   const [memberSearch, setMemberSearch] = useState('');
   const [chatInput, setChatInput] = useState('');
+  const [deskChatMessages, setDeskChatMessages] = useState<ChatMessage[]>([]);
+  const [deskChatLoading, setDeskChatLoading] = useState(true);
+  const [deskChatError, setDeskChatError] = useState('');
+  const [pendingChatAttachment, setPendingChatAttachment] = useState<{
+    file: File;
+    previewUrl: string;
+  } | null>(null);
+  const [uploadingChatImage, setUploadingChatImage] = useState(false);
+  const [chatUploadProgress, setChatUploadProgress] = useState<number | null>(null);
+  const [sendingChat, setSendingChat] = useState(false);
+  const [chatSendError, setChatSendError] = useState('');
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
+  const [brokenChatImageIds, setBrokenChatImageIds] = useState<Record<string, boolean>>({});
+  const chatFileInputRef = useRef<HTMLInputElement | null>(null);
+  const chatPreviewUrlRef = useRef<string | null>(null);
   const [copied, setCopied] = useState(false);
+
+  const isMessagingRestricted = Boolean(
+    currentUser.restrictions?.messagingRestricted ||
+      currentUser.accountStatus === 'deactivated' ||
+      currentUser.isDisabled
+  );
 
   // Mobile member filter state
   const [mobileMemberSearch, setMobileMemberSearch] = useState('');
@@ -979,6 +1018,68 @@ export const WorkspacePage: React.FC = () => {
     [deskScopedGroups]
   );
 
+  useEffect(() => {
+    const channelId = effectiveDeskId || 'general';
+    if (deskId && (!deskLoaded || !membershipLoaded || !hasDeskAccess)) {
+      setDeskChatMessages([]);
+      setDeskChatLoading(false);
+      return;
+    }
+
+    setDeskChatLoading(true);
+    setDeskChatError('');
+    const unsubChat = chatService.subscribeToMessages(
+      channelId,
+      list => {
+        setDeskChatMessages(list);
+        setDeskChatLoading(false);
+      },
+      err => {
+        setDeskChatError(err?.message || 'Unable to load desk chat messages.');
+        setDeskChatLoading(false);
+      }
+    );
+
+    return () => unsubChat();
+  }, [deskId, effectiveDeskId, deskLoaded, membershipLoaded, hasDeskAccess]);
+
+  useEffect(() => {
+    return () => {
+      if (chatPreviewUrlRef.current) {
+        revokeLocalPreviewUrl(chatPreviewUrlRef.current);
+        chatPreviewUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  const clearPendingChatAttachment = () => {
+    if (chatPreviewUrlRef.current) {
+      revokeLocalPreviewUrl(chatPreviewUrlRef.current);
+      chatPreviewUrlRef.current = null;
+    }
+    setPendingChatAttachment(null);
+  };
+
+  const handleChatImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || uploadingChatImage || sendingChat) return;
+
+    const validationError = validateCloudinaryImageFile(file);
+    if (validationError) {
+      setChatSendError(validationError);
+      return;
+    }
+
+    setChatSendError('');
+    if (chatPreviewUrlRef.current) {
+      revokeLocalPreviewUrl(chatPreviewUrlRef.current);
+    }
+    const previewUrl = createLocalPreviewUrl(file);
+    chatPreviewUrlRef.current = previewUrl;
+    setPendingChatAttachment({ file, previewUrl });
+  };
+
   const handleToggleOwnStatus = async (nextStatus: User['status']) => {
     if (!activeUid || updatingOwnStatus) return;
     setUpdatingOwnStatus(true);
@@ -995,11 +1096,54 @@ export const WorkspacePage: React.FC = () => {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleSendChat = (e: React.FormEvent) => {
+  const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim()) return;
-    sendChatMessage(chatInput, currentDesk ? currentDesk.id : 'general');
-    setChatInput('');
+    if (sendingChat || uploadingChatImage || isMessagingRestricted) return;
+    if (!chatInput.trim() && !pendingChatAttachment) return;
+
+    const channelId = effectiveDeskId || 'general';
+    setChatSendError('');
+    setSendingChat(true);
+    let imageUrl = '';
+    let imagePublicId = '';
+
+    try {
+      if (pendingChatAttachment) {
+        setUploadingChatImage(true);
+        setChatUploadProgress(0);
+        const result = await cloudinaryService.uploadImage(pendingChatAttachment.file, {
+          folder: `desks/${channelId}/chat`,
+          fileName: pendingChatAttachment.file.name,
+          onProgress: pct => setChatUploadProgress(pct)
+        });
+        imageUrl = result.secureUrl;
+        imagePublicId = result.publicId;
+        setUploadingChatImage(false);
+        setChatUploadProgress(null);
+      }
+
+      await chatService.sendMessage({
+        senderId: activeUid,
+        senderName: currentUser.name || 'Campus Member',
+        senderAvatar: currentUser.avatar || '',
+        senderRole: currentUser.role || 'student',
+        content: chatInput.trim(),
+        channelId,
+        ...(effectiveDeskId ? { deskId: effectiveDeskId } : {}),
+        channelType: effectiveDeskId ? 'desk' : 'campus',
+        ...(imageUrl ? { imageUrl, imagePublicId } : {}),
+        messageType: computeChatMessageType(chatInput, imageUrl)
+      });
+
+      setChatInput('');
+      clearPendingChatAttachment();
+    } catch (err: any) {
+      setChatSendError(err?.message || 'Unable to send message.');
+    } finally {
+      setUploadingChatImage(false);
+      setChatUploadProgress(null);
+      setSendingChat(false);
+    }
   };
 
   const handleBackNavigation = () => {
@@ -1108,41 +1252,69 @@ export const WorkspacePage: React.FC = () => {
           }}
         />
 
+        <input
+          ref={chatFileInputRef}
+          type="file"
+          accept={CLOUDINARY_IMAGE_ACCEPT}
+          onChange={handleChatImagePick}
+          className="hidden"
+        />
+
         {/* =========================================
             2. DESK TITLE SECTION
            ========================================= */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="text-[11px] font-extrabold text-blue-600 uppercase tracking-wider flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5" /> DESK WORKSPACE
+        <div className="space-y-4">
+          {currentDesk?.coverImage && isSafeImageUrl(currentDesk.coverImage) && (
+            <CoverBanner
+              src={currentDesk.coverImage}
+              alt={`${currentDesk.name} banner`}
+              heightClass="h-28 sm:h-36"
+              className="rounded-2xl border border-slate-200/80 shadow-2xs"
+            />
+          )}
+
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <DeskIconBadge
+                name={currentDesk?.name || 'IDEA Lab Desk'}
+                avatar={currentDesk?.avatar}
+                iconKey={currentDesk?.iconKey}
+                sizeClass="w-12 h-12 sm:w-14 sm:h-14"
+                iconClass="w-6 h-6"
+              />
+              <div className="space-y-1 min-w-0">
+                <div className="text-[11px] font-extrabold text-blue-600 uppercase tracking-wider flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5" /> DESK WORKSPACE
+                </div>
+                <h1 className="text-2xl sm:text-3xl font-black text-[#101B43] tracking-tight truncate">
+                  {currentDesk?.name || 'IDEA Lab Desk'}
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-500 font-medium">
+                  {currentDesk?.description || 'AICTE IDEA Lab Workspace'} • {totalMembers} Members
+                </p>
+              </div>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-[#101B43] tracking-tight">
-              {currentDesk?.name || 'IDEA Lab Desk'}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 font-medium">
-              {currentDesk?.description || 'AICTE IDEA Lab Workspace'} • {totalMembers} Members
-            </p>
-          </div>
 
-          <div className="flex items-center gap-3">
-            <button
-              onClick={handleCopyLink}
-              className="px-4 py-2 sm:py-2.5 rounded-full sm:rounded-2xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs sm:text-sm shadow-2xs transition-all flex items-center gap-2 cursor-pointer"
-            >
-              <Copy className="w-4 h-4 text-blue-600" />
-              <span>{copied ? 'Copied Link!' : 'Copy invite link'}</span>
-            </button>
-
-            {hasDeskAccess && effectiveDeskId && (
+            <div className="flex items-center gap-3 shrink-0">
               <button
-                type="button"
-                onClick={() => navigate(`/desks/${effectiveDeskId}/groups?create=1`)}
-                className="px-5 py-2.5 rounded-2xl bg-[#2166E8] hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-500/20 transition-all flex items-center gap-2 cursor-pointer"
+                onClick={handleCopyLink}
+                className="px-4 py-2 sm:py-2.5 rounded-full sm:rounded-2xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold text-xs sm:text-sm shadow-2xs transition-all flex items-center gap-2 cursor-pointer"
               >
-                <Plus className="w-4 h-4" />
-                <span>Create group</span>
+                <Copy className="w-4 h-4 text-blue-600" />
+                <span>{copied ? 'Copied Link!' : 'Copy invite link'}</span>
               </button>
-            )}
+
+              {hasDeskAccess && effectiveDeskId && (
+                <button
+                  type="button"
+                  onClick={() => navigate(`/desks/${effectiveDeskId}/groups?create=1`)}
+                  className="px-5 py-2.5 rounded-2xl bg-[#2166E8] hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-blue-500/20 transition-all flex items-center gap-2 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Create group</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1368,8 +1540,17 @@ export const WorkspacePage: React.FC = () => {
                     ) : (
                       filteredUsers.slice(0, 3).map(u => {
                         const isFree = u.status === 'free';
+                        const profilePath = buildMemberProfilePath(u.id, {
+                          deskId: effectiveDeskId,
+                          from: location.pathname
+                        });
                         return (
-                          <div key={u.id} className="flex items-center justify-between p-2.5 rounded-2xl bg-slate-50/70 border border-slate-100 gap-2">
+                          <button
+                            key={u.id}
+                            type="button"
+                            onClick={() => navigate(profilePath)}
+                            className="w-full text-left flex items-center justify-between p-2.5 rounded-2xl bg-slate-50/70 hover:bg-blue-50/60 border border-slate-100 hover:border-blue-200 transition-colors gap-2 cursor-pointer group"
+                          >
                             <div className="flex items-center gap-3 min-w-0">
                               <UserAvatar
                                 src={u.avatar}
@@ -1378,7 +1559,7 @@ export const WorkspacePage: React.FC = () => {
                                 roundedClassName="rounded-xl"
                               />
                               <div className="min-w-0">
-                                <h4 className="font-extrabold text-slate-900 text-xs truncate">{u.name}</h4>
+                                <h4 className="font-extrabold text-slate-900 group-hover:text-[#2563EB] transition-colors text-xs truncate">{u.name}</h4>
                                 <p className="text-[10px] text-slate-500 font-medium truncate">
                                   {(u.department || 'Campus').split(' ')[0]} – {u.year || u.designation || u.role}
                                 </p>
@@ -1398,7 +1579,7 @@ export const WorkspacePage: React.FC = () => {
                               />
                               {isFree ? 'Free' : 'Busy'}
                             </span>
-                          </div>
+                          </button>
                         );
                       })
                     )}
@@ -1415,25 +1596,201 @@ export const WorkspacePage: React.FC = () => {
 
               {rightTab === 'chat' && (
                 <div className="space-y-3">
-                  <div className="space-y-2 max-h-48 overflow-y-auto">
-                    {chatMessages.slice(0, 3).map(m => (
-                      <div key={m.id} className="p-2.5 rounded-xl bg-slate-50 text-xs space-y-1">
-                        <div className="font-bold text-slate-900">{m.senderName}</div>
-                        <p className="text-slate-600">{m.content}</p>
+                  <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                    {deskChatLoading ? (
+                      <div className="space-y-2">
+                        <div className="h-12 rounded-xl bg-slate-100 animate-pulse" />
+                        <div className="h-12 rounded-xl bg-slate-100 animate-pulse" />
                       </div>
-                    ))}
+                    ) : deskChatError ? (
+                      <p className="text-xs text-rose-600 font-semibold py-2">{deskChatError}</p>
+                    ) : deskChatMessages.length === 0 ? (
+                      <p className="text-xs text-slate-500 text-center py-6">
+                        No messages in this desk yet. Start the conversation!
+                      </p>
+                    ) : (
+                      deskChatMessages.slice(-25).map(m => {
+                        const safeImg =
+                          m.imageUrl && isSafeImageUrl(m.imageUrl) && !brokenChatImageIds[m.id]
+                            ? m.imageUrl
+                            : null;
+                        const senderProfilePath = m.senderId
+                          ? buildMemberProfilePath(m.senderId, {
+                              deskId: effectiveDeskId,
+                              from: location.pathname
+                            })
+                          : '';
+                        return (
+                          <div key={m.id} className="p-2.5 rounded-xl bg-slate-50 text-xs space-y-1.5 border border-slate-100">
+                            <div className="flex items-center justify-between gap-2">
+                              {senderProfilePath ? (
+                                <button
+                                  type="button"
+                                  onClick={() => navigate(senderProfilePath)}
+                                  className="flex items-center gap-2 min-w-0 cursor-pointer group text-left"
+                                >
+                                  <UserAvatar
+                                    src={m.senderAvatar}
+                                    name={m.senderName}
+                                    className="w-6 h-6 shrink-0"
+                                    roundedClassName="rounded-lg"
+                                  />
+                                  <span className="font-bold text-slate-900 group-hover:text-[#2563EB] transition-colors truncate">
+                                    {m.senderName}
+                                  </span>
+                                </button>
+                              ) : (
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <UserAvatar
+                                    src={m.senderAvatar}
+                                    name={m.senderName}
+                                    className="w-6 h-6 shrink-0"
+                                    roundedClassName="rounded-lg"
+                                  />
+                                  <span className="font-bold text-slate-900 truncate">{m.senderName}</span>
+                                </div>
+                              )}
+                              <span className="text-[10px] text-slate-400 shrink-0">{m.timestamp}</span>
+                            </div>
+                            {m.content && <p className="text-slate-700 whitespace-pre-wrap break-words">{m.content}</p>}
+                            {safeImg ? (
+                              <button
+                                type="button"
+                                onClick={() => setLightboxImage(safeImg)}
+                                className="block rounded-lg overflow-hidden border border-slate-200 cursor-pointer hover:opacity-95 transition-opacity"
+                              >
+                                <img
+                                  src={safeImg}
+                                  alt="Desk chat attachment"
+                                  referrerPolicy="no-referrer"
+                                  onError={() =>
+                                    setBrokenChatImageIds(prev => ({ ...prev, [m.id]: true }))
+                                  }
+                                  className="max-h-36 w-auto object-cover rounded-lg"
+                                />
+                              </button>
+                            ) : m.imageUrl && brokenChatImageIds[m.id] ? (
+                              <p className="text-[10px] text-slate-400 italic">Attachment unavailable</p>
+                            ) : null}
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
-                  <form onSubmit={handleSendChat} className="flex gap-2">
-                    <input type="text" value={chatInput} onChange={e => setChatInput(e.target.value)} placeholder="Type message..." className="flex-1 bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs" />
-                    <button type="submit" className="px-3 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold cursor-pointer">Send</button>
+
+                  {isMessagingRestricted && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold flex items-center gap-1.5">
+                      <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                      <span>Messaging restricted</span>
+                    </div>
+                  )}
+
+                  {chatSendError && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">
+                      {chatSendError}
+                    </div>
+                  )}
+
+                  {pendingChatAttachment && (
+                    <div className="p-2 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <img
+                          src={pendingChatAttachment.previewUrl}
+                          alt="Attachment preview"
+                          className="w-10 h-10 rounded-lg object-cover border border-white shrink-0"
+                        />
+                        <span className="text-[11px] font-bold text-blue-900 truncate">
+                          {pendingChatAttachment.file.name}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={sendingChat || uploadingChatImage}
+                        onClick={clearPendingChatAttachment}
+                        className="p-1 rounded-lg bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 cursor-pointer"
+                        aria-label="Remove attached image"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {uploadingChatImage && (
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-bold text-blue-700">
+                        Uploading image... {chatUploadProgress ?? 0}%
+                      </div>
+                      <div className="w-full h-1 rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className="h-full bg-blue-600 transition-all duration-150"
+                          style={{ width: `${chatUploadProgress ?? 10}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleSendChat} className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isMessagingRestricted || uploadingChatImage || sendingChat}
+                      onClick={() => chatFileInputRef.current?.click()}
+                      title="Attach image"
+                      aria-label="Attach image to desk chat"
+                      className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer disabled:opacity-40 shrink-0"
+                    >
+                      <ImagePlus className="w-4 h-4" />
+                    </button>
+                    <input
+                      type="text"
+                      value={chatInput}
+                      onChange={e => setChatInput(e.target.value)}
+                      disabled={isMessagingRestricted || sendingChat}
+                      placeholder={isMessagingRestricted ? 'Messaging restricted' : 'Type message...'}
+                      className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl py-2 px-3 text-xs font-medium text-slate-900"
+                    />
+                    <button
+                      type="submit"
+                      disabled={
+                        isMessagingRestricted ||
+                        sendingChat ||
+                        uploadingChatImage ||
+                        (!chatInput.trim() && !pendingChatAttachment)
+                      }
+                      className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-40 shrink-0 inline-flex items-center gap-1"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                    </button>
                   </form>
                 </div>
               )}
 
               {rightTab === 'settings' && (
                 <div className="space-y-3 text-xs text-slate-600">
+                  {currentDesk?.coverImage && isSafeImageUrl(currentDesk.coverImage) && (
+                    <CoverBanner
+                      src={currentDesk.coverImage}
+                      alt={`${currentDesk.name} cover`}
+                      heightClass="h-24"
+                      className="rounded-xl border border-slate-200/80"
+                    />
+                  )}
                   <div className="p-3 bg-blue-50/50 rounded-2xl border border-blue-100 space-y-2">
-                    <h5 className="font-extrabold text-blue-900">{currentDesk?.name}</h5>
+                    <div className="flex items-center gap-2.5">
+                      <DeskIconBadge
+                        name={currentDesk?.name || 'Desk'}
+                        avatar={currentDesk?.avatar}
+                        iconKey={currentDesk?.iconKey}
+                        sizeClass="w-9 h-9"
+                        iconClass="w-4 h-4"
+                      />
+                      <div className="min-w-0">
+                        <h5 className="font-extrabold text-blue-900 truncate">{currentDesk?.name}</h5>
+                        <p className="text-[11px] font-semibold text-blue-700 truncate">
+                          {currentDesk?.category}
+                          {currentDesk?.department ? ` • ${currentDesk.department}` : ''}
+                        </p>
+                      </div>
+                    </div>
                     <p className="text-slate-600 leading-relaxed">{currentDesk?.description}</p>
                   </div>
                 </div>
@@ -1620,8 +1977,17 @@ export const WorkspacePage: React.FC = () => {
               ) : (
                 mobileFilteredUsers.slice(0, 4).map(u => {
                   const isFree = u.status === 'free';
+                  const profilePath = buildMemberProfilePath(u.id, {
+                    deskId: effectiveDeskId,
+                    from: location.pathname
+                  });
                   return (
-                    <div key={u.id} className="flex items-center justify-between p-3 rounded-2xl bg-slate-50/80 border border-slate-100 gap-2">
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() => navigate(profilePath)}
+                      className="w-full text-left flex items-center justify-between p-3 rounded-2xl bg-slate-50/80 hover:bg-blue-50/60 border border-slate-100 hover:border-blue-200 transition-colors gap-2 cursor-pointer group"
+                    >
                       <div className="flex items-center gap-3 min-w-0">
                         <UserAvatar
                           src={u.avatar}
@@ -1630,7 +1996,7 @@ export const WorkspacePage: React.FC = () => {
                           roundedClassName="rounded-xl"
                         />
                         <div className="min-w-0">
-                          <h4 className="font-extrabold text-slate-900 text-xs truncate">{u.name}</h4>
+                          <h4 className="font-extrabold text-slate-900 group-hover:text-[#2563EB] transition-colors text-xs truncate">{u.name}</h4>
                           <p className="text-[10px] text-slate-500 font-medium truncate">
                             {(u.department || 'Campus').split(' ')[0]} • {u.year || u.designation || u.role}
                           </p>
@@ -1643,7 +2009,7 @@ export const WorkspacePage: React.FC = () => {
                       >
                         {isFree ? 'Free' : 'Busy'}
                       </span>
-                    </div>
+                    </button>
                   );
                 })
               )}
@@ -1717,6 +2083,143 @@ export const WorkspacePage: React.FC = () => {
                 })
               )}
             </div>
+          </div>
+
+          {/* Mobile Common Chat Section */}
+          <div className="bg-white rounded-[24px] p-5 shadow-sm border border-slate-200/80 space-y-3.5">
+            <div className="flex items-center justify-between">
+              <h3 className="font-black text-slate-900 text-sm">Desk Common Chat</h3>
+              <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
+                Live
+              </span>
+            </div>
+
+            <div className="space-y-2 max-h-60 overflow-y-auto">
+              {deskChatLoading ? (
+                <div className="h-14 rounded-xl bg-slate-100 animate-pulse" />
+              ) : deskChatMessages.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-4">
+                  No messages in this desk yet.
+                </p>
+              ) : (
+                deskChatMessages.slice(-15).map(m => {
+                  const safeImg =
+                    m.imageUrl && isSafeImageUrl(m.imageUrl) && !brokenChatImageIds[m.id]
+                      ? m.imageUrl
+                      : null;
+                  const senderProfilePath = m.senderId
+                    ? buildMemberProfilePath(m.senderId, {
+                        deskId: effectiveDeskId,
+                        from: location.pathname
+                      })
+                    : '';
+                  return (
+                    <div key={m.id} className="p-2.5 rounded-xl bg-slate-50 text-xs space-y-1.5 border border-slate-100">
+                      <div className="flex items-center justify-between gap-2">
+                        {senderProfilePath ? (
+                          <button
+                            type="button"
+                            onClick={() => navigate(senderProfilePath)}
+                            className="font-bold text-slate-900 hover:text-[#2563EB] transition-colors truncate cursor-pointer text-left"
+                          >
+                            {m.senderName}
+                          </button>
+                        ) : (
+                          <span className="font-bold text-slate-900 truncate">{m.senderName}</span>
+                        )}
+                        <span className="text-[10px] text-slate-400 shrink-0">{m.timestamp}</span>
+                      </div>
+                      {m.content && <p className="text-slate-700 whitespace-pre-wrap break-words">{m.content}</p>}
+                      {safeImg && (
+                        <button
+                          type="button"
+                          onClick={() => setLightboxImage(safeImg)}
+                          className="block rounded-lg overflow-hidden border border-slate-200 cursor-pointer"
+                        >
+                          <img
+                            src={safeImg}
+                            alt="Desk chat attachment"
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setBrokenChatImageIds(prev => ({ ...prev, [m.id]: true }))
+                            }
+                            className="max-h-36 w-auto object-cover rounded-lg"
+                          />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {chatSendError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                {chatSendError}
+              </div>
+            )}
+
+            {pendingChatAttachment && (
+              <div className="p-2 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <img
+                    src={pendingChatAttachment.previewUrl}
+                    alt="Attachment preview"
+                    className="w-10 h-10 rounded-lg object-cover border border-white shrink-0"
+                  />
+                  <span className="text-xs font-bold text-blue-900 truncate">
+                    {pendingChatAttachment.file.name}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={sendingChat || uploadingChatImage}
+                  onClick={clearPendingChatAttachment}
+                  className="p-1 rounded-lg bg-white text-slate-600 border border-slate-200 cursor-pointer"
+                  aria-label="Remove attached image"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {uploadingChatImage && (
+              <div className="text-[11px] font-bold text-blue-700">
+                Uploading image... {chatUploadProgress ?? 0}%
+              </div>
+            )}
+
+            <form onSubmit={handleSendChat} className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={isMessagingRestricted || uploadingChatImage || sendingChat}
+                onClick={() => chatFileInputRef.current?.click()}
+                aria-label="Attach image to desk chat"
+                className="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer disabled:opacity-40 shrink-0"
+              >
+                <ImagePlus className="w-4 h-4" />
+              </button>
+              <input
+                type="text"
+                value={chatInput}
+                onChange={e => setChatInput(e.target.value)}
+                disabled={isMessagingRestricted || sendingChat}
+                placeholder={isMessagingRestricted ? 'Messaging restricted' : 'Message desk...'}
+                className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl py-2.5 px-3 text-xs font-medium text-slate-900"
+              />
+              <button
+                type="submit"
+                disabled={
+                  isMessagingRestricted ||
+                  sendingChat ||
+                  uploadingChatImage ||
+                  (!chatInput.trim() && !pendingChatAttachment)
+                }
+                className="px-3.5 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold cursor-pointer disabled:opacity-40 shrink-0"
+              >
+                Send
+              </button>
+            </form>
           </div>
         </div>
       </div>
@@ -1818,41 +2321,55 @@ export const WorkspacePage: React.FC = () => {
               </div>
 
               {filteredDrawerMembers.length > 0 ? (
-                filteredDrawerMembers.map(m => (
-                  <div key={m.uid} className="flex items-center justify-between p-3 rounded-2xl bg-white border border-slate-100 shadow-2xs hover:border-blue-200 transition-all gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <UserAvatar
-                        src={m.avatar}
-                        name={m.name}
-                        className="w-11 h-11 shrink-0"
-                        roundedClassName="rounded-xl"
-                      />
-                      <div className="min-w-0">
-                        <h4 className="font-black text-slate-900 text-xs truncate">{m.name}</h4>
-                        <p className="text-[10px] text-slate-500 font-semibold truncate">
-                          {m.department || 'Campus'} • {m.year || m.designation || m.role}
-                        </p>
-                        <p className="text-[10px] text-slate-500 truncate mt-0.5">{m.reason}</p>
+                filteredDrawerMembers.map(m => {
+                  const profilePath = buildMemberProfilePath(m.uid, {
+                    deskId: effectiveDeskId,
+                    from: location.pathname
+                  });
+                  return (
+                    <button
+                      key={m.uid}
+                      type="button"
+                      onClick={() => {
+                        setSelectedSlot(null);
+                        navigate(profilePath);
+                      }}
+                      className="w-full text-left flex items-center justify-between p-3 rounded-2xl bg-white border border-slate-100 shadow-2xs hover:border-blue-300 hover:bg-blue-50/40 transition-all gap-3 cursor-pointer group"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <UserAvatar
+                          src={m.avatar}
+                          name={m.name}
+                          className="w-11 h-11 shrink-0"
+                          roundedClassName="rounded-xl"
+                        />
+                        <div className="min-w-0">
+                          <h4 className="font-black text-slate-900 group-hover:text-[#2563EB] transition-colors text-xs truncate">{m.name}</h4>
+                          <p className="text-[10px] text-slate-500 font-semibold truncate">
+                            {m.department || 'Campus'} • {m.year || m.designation || m.role}
+                          </p>
+                          <p className="text-[10px] text-slate-500 truncate mt-0.5">{m.reason}</p>
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="shrink-0">
-                      {m.slotStatus === 'free' ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-extrabold border border-emerald-200">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500" /> Free
-                        </span>
-                      ) : m.slotStatus === 'busy' ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 text-rose-700 text-[11px] font-extrabold border border-rose-200">
-                          <span className="w-2 h-2 rounded-full bg-rose-500" /> Busy
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-extrabold border border-slate-200">
-                          Unavailable
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                ))
+                      <div className="shrink-0">
+                        {m.slotStatus === 'free' ? (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-extrabold border border-emerald-200">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500" /> Free
+                          </span>
+                        ) : m.slotStatus === 'busy' ? (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 text-rose-700 text-[11px] font-extrabold border border-rose-200">
+                            <span className="w-2 h-2 rounded-full bg-rose-500" /> Busy
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-extrabold border border-slate-200">
+                            Unavailable
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })
               ) : (
                 <div className="text-center py-12 text-slate-400 text-xs font-semibold">
                   No members found matching your search criteria.
@@ -1873,6 +2390,12 @@ export const WorkspacePage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ImageLightboxModal
+        imageUrl={lightboxImage}
+        alt="Desk chat attachment"
+        onClose={() => setLightboxImage(null)}
+      />
 
       {/* Bottom Navigation for Mobile */}
       <BottomNav />

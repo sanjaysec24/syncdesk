@@ -1,13 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Info, Upload, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import { DeskIconKey, GroupTeam } from '../../types';
 import {
   DESK_CATEGORIES,
   DeskFormPayload,
-  deskService,
   isSoftDeletedDesk,
   isValidDeskImageUrl
 } from '../../services/deskService';
+import { sanitizeCloudinaryFolder } from '../../utils/cloudinaryMedia';
+import { ImageUploadField } from '../common/ImageUploadField';
 import { DESK_ICON_OPTIONS, DeskIconBadge } from './DeskIconBadge';
 
 interface DeskFormModalProps {
@@ -62,6 +63,9 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
   const [room, setRoom] = useState('');
   const [meetingTime, setMeetingTime] = useState('');
   const [avatar, setAvatar] = useState('');
+  const [avatarPublicId, setAvatarPublicId] = useState('');
+  const [coverImage, setCoverImage] = useState('');
+  const [coverImagePublicId, setCoverImagePublicId] = useState('');
   const [iconKey, setIconKey] = useState<DeskIconKey>('building');
   const [joiningPolicy, setJoiningPolicy] = useState<'open' | 'approval' | 'restricted'>('open');
   const [isActive, setIsActive] = useState(true);
@@ -71,17 +75,16 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
   const [validationError, setValidationError] = useState('');
   const [awaitingPolicyConfirm, setAwaitingPolicyConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [uploadingImage, setUploadingImage] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
     setValidationError('');
     setAwaitingPolicyConfirm(false);
     setSubmitting(false);
-    setUploadingImage(false);
-    setUploadProgress(null);
+    setUploadingAvatar(false);
+    setUploadingCover(false);
 
     if (mode === 'edit' && initialDesk) {
       const activeFlag =
@@ -109,6 +112,9 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
       setRoom(initialDesk.room || '');
       setMeetingTime(initialDesk.meetingTime || '');
       setAvatar(initialDesk.avatar || '');
+      setAvatarPublicId(initialDesk.avatarPublicId || '');
+      setCoverImage(initialDesk.coverImage || '');
+      setCoverImagePublicId(initialDesk.coverImagePublicId || '');
       setIconKey(initialDesk.iconKey || 'building');
       setJoiningPolicy(initialDesk.joiningPolicy || 'open');
       setIsActive(activeFlag);
@@ -122,6 +128,9 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
       setRoom('');
       setMeetingTime('');
       setAvatar('');
+      setAvatarPublicId('');
+      setCoverImage('');
+      setCoverImagePublicId('');
       setIconKey('lightbulb');
       setJoiningPolicy('open');
       setIsActive(true);
@@ -142,31 +151,12 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
     }
   };
 
-  const handleDeskImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || uploadingImage) return;
-
-    setValidationError('');
-    setUploadingImage(true);
-    setUploadProgress(0);
-    try {
-      const slugHint = initialDesk?.id || name.trim() || 'desk';
-      const downloadUrl = await deskService.uploadDeskImage(slugHint, file, pct => {
-        setUploadProgress(pct);
-      });
-      setAvatar(downloadUrl);
-    } catch (err: any) {
-      setValidationError(err?.message || 'Unable to upload desk image. Please try again.');
-    } finally {
-      setUploadingImage(false);
-      setUploadProgress(null);
-    }
-  };
+  const uploadingAnyImage = uploadingAvatar || uploadingCover;
+  const folderSlug = sanitizeCloudinaryFolder(initialDesk?.id || name.trim() || 'desk', 'desk');
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting || uploadingImage) return;
+    if (submitting || uploadingAnyImage) return;
     setValidationError('');
 
     const trimmedName = name.trim();
@@ -189,7 +179,11 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
       return;
     }
     if (!isValidDeskImageUrl(avatar)) {
-      setValidationError('Custom image URL must start with https:// or a local / path.');
+      setValidationError('Desk thumbnail URL must start with https:// or a local / path.');
+      return;
+    }
+    if (!isValidDeskImageUrl(coverImage)) {
+      setValidationError('Desk cover banner URL must start with https:// or a local / path.');
       return;
     }
 
@@ -233,6 +227,9 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
         room: room.trim(),
         meetingTime: meetingTime.trim(),
         avatar: avatar.trim(),
+        avatarPublicId: avatarPublicId.trim(),
+        coverImage: coverImage.trim(),
+        coverImagePublicId: coverImagePublicId.trim(),
         iconKey,
         joiningPolicy,
         isFeatured: isActive && isFeatured,
@@ -384,13 +381,13 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
             </div>
           </div>
 
-          {/* Icon & Optional Image */}
-          <div className="space-y-3 pt-2 border-t border-slate-100">
+          {/* Icon, Thumbnail Logo & Cover Banner */}
+          <div className="space-y-4 pt-2 border-t border-slate-100">
             <div className="flex items-center justify-between gap-4">
               <div>
-                <span className="block text-xs font-bold text-slate-700">Desk Icon or Image</span>
+                <span className="block text-xs font-bold text-slate-700">Desk Branding & Media</span>
                 <p className="text-[11px] text-slate-500">
-                  Select an institutional icon preset or provide a verified image URL.
+                  Choose a fallback icon preset and upload a Desk thumbnail logo and cover banner to Cloudinary.
                 </p>
               </div>
               <DeskIconBadge
@@ -425,57 +422,47 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
               })}
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                value={avatar}
-                onChange={e => setAvatar(e.target.value)}
-                placeholder="Optional image URL (https://... or /il.png)"
-                className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#2563EB]"
-              />
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={handleDeskImageFileChange}
-                className="hidden"
-              />
-              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  disabled={uploadingImage || submitting}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#2563EB] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>{uploadingImage ? `Uploading ${uploadProgress ?? 0}%` : 'Upload Image'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAvatar('/il.png')}
-                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
-                >
-                  IDEA Logo
-                </button>
-                {avatar && (
-                  <button
-                    type="button"
-                    onClick={() => setAvatar('')}
-                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
-                  >
-                    Use Icon
-                  </button>
-                )}
-              </div>
-            </div>
-            {uploadingImage && (
-              <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                <div
-                  className="bg-[#2563EB] h-full transition-all duration-150"
-                  style={{ width: `${uploadProgress ?? 10}%` }}
+            <ImageUploadField
+              label="Desk Thumbnail / Logo"
+              helperText="Displayed on Desk cards, sidebar navigation, and workspace headers."
+              variant="thumbnail"
+              folder={`desks/${folderSlug}/avatar`}
+              value={{ url: avatar, publicId: avatarPublicId }}
+              disabled={submitting}
+              urlPlaceholder="Optional thumbnail URL (https://... or /il.png)"
+              presetAction={{ label: 'IDEA Logo', url: '/il.png' }}
+              fallbackNode={
+                <DeskIconBadge
+                  name={name || 'Desk Preview'}
+                  avatar=""
+                  iconKey={iconKey}
+                  sizeClass="w-14 h-14"
+                  iconClass="w-6 h-6"
                 />
-              </div>
-            )}
+              }
+              onChange={next => {
+                setValidationError('');
+                setAvatar(next.url);
+                setAvatarPublicId(next.publicId || '');
+              }}
+              onUploadStateChange={setUploadingAvatar}
+            />
+
+            <ImageUploadField
+              label="Desk Cover / Banner Image"
+              helperText="Wide banner displayed at the top of the Desk workspace and discovery cards."
+              variant="cover"
+              folder={`desks/${folderSlug}/cover`}
+              value={{ url: coverImage, publicId: coverImagePublicId }}
+              disabled={submitting}
+              urlPlaceholder="Optional cover banner URL (https://...)"
+              onChange={next => {
+                setValidationError('');
+                setCoverImage(next.url);
+                setCoverImagePublicId(next.publicId || '');
+              }}
+              onUploadStateChange={setUploadingCover}
+            />
           </div>
 
           {/* Joining Policy */}
@@ -614,10 +601,10 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={submitting || uploadingImage}
+              disabled={submitting || uploadingAnyImage}
               className="px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
             >
-              {uploadingImage
+              {uploadingAnyImage
                 ? 'Uploading Image...'
                 : submitting
                 ? mode === 'create'

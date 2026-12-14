@@ -13,10 +13,11 @@ import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { WorkspaceIntro } from '../components/common/WorkspaceIntro';
 import { CampusAnnouncementsStrip } from '../components/common/CampusAnnouncementsStrip';
+import { CoverBanner } from '../components/common/CoverBanner';
+import { DeskIconBadge } from '../components/admin/DeskIconBadge';
 import {
   AlertTriangle,
   ArrowRight,
-  Building2,
   CheckCircle2,
   Clock,
   Compass,
@@ -411,57 +412,59 @@ export const FacultyDashboardPage: React.FC = () => {
               {myDesks.map(desk => (
                 <article
                   key={desk.id}
-                  className="bg-white rounded-2xl p-6 border border-slate-200/80 hover:border-blue-300 transition-colors flex flex-col justify-between space-y-5"
+                  className="bg-white rounded-2xl overflow-hidden border border-slate-200/80 hover:border-blue-300 transition-colors flex flex-col justify-between"
                 >
-                  <div className="space-y-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="w-12 h-12 rounded-xl bg-blue-50 border border-blue-100 overflow-hidden flex items-center justify-center shrink-0">
-                        {desk.avatar ? (
-                          <img
-                            src={desk.avatar}
-                            alt={desk.name}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <Building2 className="w-6 h-6 text-[#2563EB]" />
-                        )}
+                  <CoverBanner
+                    src={desk.coverImage}
+                    alt={`${desk.name} cover`}
+                    heightClass="h-24"
+                  />
+                  <div className="p-6 flex-1 flex flex-col justify-between space-y-5">
+                    <div className="space-y-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <DeskIconBadge
+                          name={desk.name}
+                          avatar={desk.avatar}
+                          iconKey={desk.iconKey}
+                          sizeClass="w-12 h-12"
+                          iconClass="w-6 h-6"
+                        />
+
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 whitespace-nowrap shrink-0">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                          <span>Active Member</span>
+                        </span>
                       </div>
 
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 whitespace-nowrap shrink-0">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                        <span>Active Member</span>
-                      </span>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <div className="text-xs text-slate-500 font-medium truncate">
-                        {desk.category}
-                        {desk.department ? ` · ${desk.department}` : ''}
+                      <div className="space-y-1.5">
+                        <div className="text-xs text-slate-500 font-medium truncate">
+                          {desk.category}
+                          {desk.department ? ` · ${desk.department}` : ''}
+                        </div>
+                        <h3 className="text-lg font-extrabold text-[#14264B] leading-snug line-clamp-1">
+                          {desk.name}
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-600 leading-relaxed line-clamp-2">
+                          {desk.description}
+                        </p>
                       </div>
-                      <h3 className="text-lg font-extrabold text-[#14264B] leading-snug line-clamp-1">
-                        {desk.name}
-                      </h3>
-                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed line-clamp-2">
-                        {desk.description}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
-                    <div className="text-xs font-semibold text-slate-600 flex items-center gap-1.5 tabular-nums">
-                      <Users className="w-4 h-4 text-[#2563EB] shrink-0" />
-                      <span>{getDeskMemberCount(desk)} Members</span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/desk/${desk.id}`)}
-                      className="px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-bold text-xs transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <span>Open Desk</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
+                      <div className="text-xs font-semibold text-slate-600 flex items-center gap-1.5 tabular-nums">
+                        <Users className="w-4 h-4 text-[#2563EB] shrink-0" />
+                        <span>{getDeskMemberCount(desk)} Members</span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/desk/${desk.id}`)}
+                        className="px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-bold text-xs transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <span>Open Desk</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </article>
               ))}
@@ -614,22 +617,23 @@ export const FacultyDashboardPage: React.FC = () => {
                 return (
                   <article
                     key={desk.id}
-                    className="bg-white rounded-2xl p-6 border border-slate-200/80 hover:border-slate-300 transition-colors flex flex-col justify-between space-y-5"
+                    className="bg-white rounded-2xl overflow-hidden border border-slate-200/80 hover:border-slate-300 transition-colors flex flex-col justify-between"
                   >
+                    <CoverBanner
+                      src={desk.coverImage}
+                      alt={`${desk.name} cover`}
+                      heightClass="h-24"
+                    />
+                    <div className="p-6 flex-1 flex flex-col justify-between space-y-5">
                     <div className="space-y-4">
                       <div className="flex items-start justify-between gap-3">
-                        <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-200/80 overflow-hidden flex items-center justify-center shrink-0">
-                          {desk.avatar ? (
-                            <img
-                              src={desk.avatar}
-                              alt={desk.name}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <Building2 className="w-6 h-6 text-slate-600" />
-                          )}
-                        </div>
+                        <DeskIconBadge
+                          name={desk.name}
+                          avatar={desk.avatar}
+                          iconKey={desk.iconKey}
+                          sizeClass="w-12 h-12"
+                          iconClass="w-6 h-6"
+                        />
 
                         <div className="text-right space-y-0.5">
                           <div className={`text-xs font-bold ${policyMeta.className}`}>
@@ -750,6 +754,7 @@ export const FacultyDashboardPage: React.FC = () => {
                           )}
                         </button>
                       )}
+                    </div>
                     </div>
                   </article>
                 );

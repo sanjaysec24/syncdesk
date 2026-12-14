@@ -236,10 +236,12 @@ service cloud.firestore {
         && validOptionalBoundedString(data, 'bio', 1500)
         && validOptionalBoundedString(data, 'phone', 30)
         && validOptionalBoundedString(data, 'whatsappNumber', 30)
-        && validOptionalBoundedString(data, 'avatar', 1000)
+        && validOptionalSafeMediaUrl(data, 'avatar')
         && validOptionalBoundedString(data, 'avatarPath', 300)
-        && validOptionalBoundedString(data, 'coverPhoto', 1000)
+        && validOptionalBoundedString(data, 'avatarPublicId', 300)
+        && validOptionalSafeMediaUrl(data, 'coverPhoto')
         && validOptionalBoundedString(data, 'coverPhotoPath', 300)
+        && validOptionalBoundedString(data, 'coverPhotoPublicId', 300)
         && validOptionalBoundedString(data, 'coverPosition', 60)
         && validOptionalProfileUrl(data, 'linkedinUrl')
         && validOptionalProfileUrl(data, 'githubUrl')
@@ -298,7 +300,9 @@ service cloud.firestore {
     //   clear rejectedDeskRequestIds, or alter existing pendingMembershipRequests.
     // =========================================================================
     match /users/{userId} {
-      allow get: if isAuthenticated();
+      allow get: if isOwner(userId)
+        || isAdmin()
+        || (isAuthenticated() && isUserAccountActive(request.auth.uid));
       allow list: if isAdmin();
       allow create: if isAdmin() || (
         isOwner(userId)
@@ -396,7 +400,9 @@ service cloud.firestore {
     // - Owners may create/update while not FINALIZED/LOCKED; Admins manage any.
     // =========================================================================
     match /timetables/{userId} {
-      allow get: if isAuthenticated();
+      allow get: if isOwner(userId)
+        || isAdmin()
+        || (isAuthenticated() && isUserAccountActive(request.auth.uid));
       allow list: if isAdmin();
       allow create: if isAdmin() || (
         isOwner(userId)
@@ -438,6 +444,10 @@ service cloud.firestore {
         && (!request.resource.data.keys().hasAny(['deletedBy']) || request.resource.data.deletedBy == null)
         && (!request.resource.data.keys().hasAny(['createdBy']) || request.resource.data.createdBy == request.auth.uid)
         && (!request.resource.data.keys().hasAny(['updatedBy']) || request.resource.data.updatedBy == request.auth.uid)
+        && validOptionalSafeMediaUrl(request.resource.data, 'avatar')
+        && validOptionalBoundedString(request.resource.data, 'avatarPublicId', 300)
+        && validOptionalSafeMediaUrl(request.resource.data, 'coverImage')
+        && validOptionalBoundedString(request.resource.data, 'coverImagePublicId', 300)
         && validFeaturedDeskState(request.resource.data);
       allow update: if isAdmin()
         && (!request.resource.data.keys().hasAny(['name']) || (request.resource.data.name is string && request.resource.data.name.size() > 0))
@@ -472,6 +482,10 @@ service cloud.firestore {
             && (!request.resource.data.keys().hasAny(['deletedBy']) || request.resource.data.deletedBy == null)
           )
         )
+        && validOptionalSafeMediaUrl(request.resource.data, 'avatar')
+        && validOptionalBoundedString(request.resource.data, 'avatarPublicId', 300)
+        && validOptionalSafeMediaUrl(request.resource.data, 'coverImage')
+        && validOptionalBoundedString(request.resource.data, 'coverImagePublicId', 300)
         && validFeaturedDeskState(request.resource.data);
       allow delete: if false;
     }
@@ -581,6 +595,9 @@ service cloud.firestore {
         && validOptionalBoundedString(data, 'room', 120)
         && validOptionalBoundedString(data, 'meetingTime', 120)
         && validOptionalSafeMediaUrl(data, 'avatar')
+        && validOptionalBoundedString(data, 'avatarPublicId', 300)
+        && validOptionalSafeMediaUrl(data, 'coverImage')
+        && validOptionalBoundedString(data, 'coverImagePublicId', 300)
         && (!data.keys().hasAny(['joiningPolicy']) || data.joiningPolicy in ['open', 'approval', 'restricted'])
         && (!data.keys().hasAny(['visibility']) || data.visibility in ['desk', 'private'])
         && (!data.keys().hasAny(['allowMemberInvites']) || data.allowMemberInvites is bool)
@@ -659,7 +676,7 @@ service cloud.firestore {
     function isValidGroupMessageCreate(data, groupId, uid) {
       return data.keys().hasOnly([
           'senderId', 'senderName', 'senderAvatar', 'senderRole',
-          'content', 'imageUrl', 'imagePublicId',
+          'content', 'imageUrl', 'imagePublicId', 'messageType',
           'channelId', 'groupId', 'deskId', 'channelType',
           'timestamp', 'createdAt'
         ])
@@ -680,6 +697,7 @@ service cloud.firestore {
         && validOptionalBoundedString(data, 'senderName', 120)
         && validOptionalBoundedString(data, 'senderAvatar', 1000)
         && validOptionalBoundedString(data, 'imagePublicId', 300)
+        && (!data.keys().hasAny(['messageType']) || data.messageType in ['text', 'image', 'text_image'])
         && (!data.keys().hasAny(['senderRole']) || data.senderRole in ['student', 'faculty', 'admin'])
         && (data.get('senderRole', '') != 'admin' || isAdmin());
     }
@@ -773,7 +791,8 @@ service cloud.firestore {
             && resource.data.get('isDeleted', false) != true
             && resource.data.get('status', 'active') != 'suspended'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'name', 'category', 'purpose', 'description', 'meetingTime', 'room', 'avatar',
+              'name', 'category', 'purpose', 'description', 'meetingTime', 'room',
+              'avatar', 'avatarPublicId', 'coverImage', 'coverImagePublicId',
               'joiningPolicy', 'allowMemberInvites', 'visibility',
               'members', 'membersCount', 'pendingRequests', 'leaderId',
               'status', 'isActive', 'archivedAt', 'archivedBy', 'updatedAt', 'updatedBy'
@@ -1034,13 +1053,25 @@ service cloud.firestore {
       allow create: if isAuthenticated()
         && (isAdmin() || userCanSendMessages(request.auth.uid))
         && request.resource.data.senderId == request.auth.uid
+        && request.resource.data.content is string
+        && request.resource.data.content.size() <= 4000
         && (
-          (request.resource.data.content is string && request.resource.data.content.size() > 0)
+          request.resource.data.content.size() > 0
           || (
             request.resource.data.keys().hasAny(['imageUrl'])
             && request.resource.data.imageUrl is string
+            && request.resource.data.imageUrl.size() <= 1000
             && request.resource.data.imageUrl.matches('^https://.*')
           )
+        )
+        && (!request.resource.data.keys().hasAny(['imageUrl']) || (request.resource.data.imageUrl is string && request.resource.data.imageUrl.size() <= 1000 && (request.resource.data.imageUrl == '' || request.resource.data.imageUrl.matches('^https://.*'))))
+        && validOptionalBoundedString(request.resource.data, 'imagePublicId', 300)
+        && (!request.resource.data.keys().hasAny(['messageType']) || request.resource.data.messageType in ['text', 'image', 'text_image'])
+        && (!request.resource.data.keys().hasAny(['channelType']) || request.resource.data.channelType in ['campus', 'desk', 'group'])
+        && (
+          request.resource.data.get('channelType', 'campus') != 'desk'
+          || isAdmin()
+          || isActiveDeskMember(request.resource.data.get('deskId', request.resource.data.get('channelId', '')), request.auth.uid)
         )
         && (!request.resource.data.keys().hasAny(['senderRole']) || request.resource.data.senderRole in ['student', 'faculty', 'admin'])
         && (request.resource.data.get('senderRole', '') != 'admin' || isAdmin());

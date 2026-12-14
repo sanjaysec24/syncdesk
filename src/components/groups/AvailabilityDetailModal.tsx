@@ -1,13 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { Clock, MessageCircle, Phone, Search, Users, X } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Clock, ExternalLink, MessageCircle, Phone, Search, Users, X } from 'lucide-react';
 import {
   GroupEvaluatedMember,
   GroupSmartAvailabilitySummary
 } from '../../utils/groupAvailability';
+import { buildMemberProfilePath } from '../../utils/memberProfile';
 import { UserAvatar } from '../common/UserAvatar';
 
 interface AvailabilityDetailModalProps {
   isOpen: boolean;
+  deskId?: string;
+  groupId?: string;
   groupName: string;
   leaderId: string;
   summary: GroupSmartAvailabilitySummary;
@@ -19,7 +23,8 @@ const MemberContactRow: React.FC<{
   isLeader: boolean;
   badgeStyle: string;
   badgeText: string;
-}> = ({ member, isLeader, badgeStyle, badgeText }) => {
+  onOpenProfile: (uid: string) => void;
+}> = ({ member, isLeader, badgeStyle, badgeText, onOpenProfile }) => {
   const idTag =
     member.role === 'faculty'
       ? member.employeeId
@@ -30,19 +35,30 @@ const MemberContactRow: React.FC<{
       : null;
 
   return (
-    <div className="p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="p-3.5 rounded-2xl bg-slate-50/90 border border-slate-200/70 hover:border-blue-200 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div className="flex items-start gap-3 min-w-0">
-        <UserAvatar
-          src={member.avatar}
-          name={member.name}
-          className="w-10 h-10 shrink-0"
-          roundedClassName="rounded-xl"
-        />
+        <button
+          type="button"
+          onClick={() => onOpenProfile(member.uid)}
+          aria-label={`View profile of ${member.name}`}
+          className="shrink-0 rounded-xl cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        >
+          <UserAvatar
+            src={member.avatar}
+            name={member.name}
+            className="w-10 h-10 shrink-0 hover:opacity-90 transition-opacity"
+            roundedClassName="rounded-xl"
+          />
+        </button>
         <div className="min-w-0 space-y-0.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+            <button
+              type="button"
+              onClick={() => onOpenProfile(member.uid)}
+              className="text-xs sm:text-sm font-extrabold text-slate-900 hover:text-[#2563EB] truncate cursor-pointer transition-colors text-left"
+            >
               {member.name}
-            </h4>
+            </button>
             {isLeader && (
               <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-extrabold">
                 Leader
@@ -84,11 +100,14 @@ const MemberContactRow: React.FC<{
             <span>WhatsApp</span>
           </a>
         )}
-        {!member.telHref && !member.whatsappHref && (
-          <span className="text-[11px] font-semibold text-slate-400 px-2 py-1">
-            No contact shared
-          </span>
-        )}
+        <button
+          type="button"
+          onClick={() => onOpenProfile(member.uid)}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-extrabold cursor-pointer transition-colors"
+        >
+          <span>Profile</span>
+          <ExternalLink className="w-3.5 h-3.5" />
+        </button>
       </div>
     </div>
   );
@@ -96,12 +115,27 @@ const MemberContactRow: React.FC<{
 
 export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = ({
   isOpen,
+  deskId,
+  groupId,
   groupName,
   leaderId,
   summary,
   onClose
 }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [search, setSearch] = useState('');
+
+  const handleOpenMemberProfile = (uid: string) => {
+    onClose();
+    navigate(
+      buildMemberProfilePath(uid, {
+        deskId,
+        groupId,
+        from: location.pathname
+      })
+    );
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -233,6 +267,7 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
                         isLeader={m.uid === leaderId}
                         badgeStyle="bg-emerald-50 text-emerald-700 border-emerald-200"
                         badgeText="Free"
+                        onOpenProfile={handleOpenMemberProfile}
                       />
                     ))}
                   </div>
@@ -256,6 +291,7 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
                         isLeader={m.uid === leaderId}
                         badgeStyle="bg-rose-50 text-rose-700 border-rose-200"
                         badgeText="Busy"
+                        onOpenProfile={handleOpenMemberProfile}
                       />
                     ))}
                   </div>
@@ -279,6 +315,7 @@ export const AvailabilityDetailModal: React.FC<AvailabilityDetailModalProps> = (
                         isLeader={m.uid === leaderId}
                         badgeStyle="bg-slate-100 text-slate-700 border-slate-200"
                         badgeText="Away"
+                        onOpenProfile={handleOpenMemberProfile}
                       />
                     ))}
                   </div>
