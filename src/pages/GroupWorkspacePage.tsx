@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { auth } from '../lib/firebase';
 import { deskService, groupService, membershipService } from '../services';
@@ -89,8 +89,32 @@ export const GroupWorkspacePage: React.FC = () => {
   const [availabilityError, setAvailabilityError] = useState('');
   const [availabilityRetryNonce, setAvailabilityRetryNonce] = useState(0);
 
+  const [searchParams, setSearchParams] = useSearchParams();
   const [overviewAnnouncements, setOverviewAnnouncements] = useState<GroupAnnouncement[]>([]);
-  const [activeTab, setActiveTab] = useState<GroupTab>('overview');
+  const [activeTab, setActiveTab] = useState<GroupTab>(() => {
+    const t = searchParams.get('tab');
+    const validTabs: GroupTab[] = ['overview', 'members', 'discussion', 'projects', 'announcements', 'activity', 'settings'];
+    return validTabs.includes(t as GroupTab) ? (t as GroupTab) : 'overview';
+  });
+
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    const validTabs: GroupTab[] = ['overview', 'members', 'discussion', 'projects', 'announcements', 'activity', 'settings'];
+    if (t && validTabs.includes(t as GroupTab) && t !== activeTab) {
+      setActiveTab(t as GroupTab);
+    }
+  }, [searchParams]);
+
+  const handleTabChange = (tab: GroupTab) => {
+    setActiveTab(tab);
+    if (tab === 'overview') {
+      searchParams.delete('tab');
+      setSearchParams(searchParams, { replace: true });
+    } else {
+      searchParams.set('tab', tab);
+      setSearchParams(searchParams, { replace: true });
+    }
+  };
   const [availabilityModalOpen, setAvailabilityModalOpen] = useState(false);
   const [selectedAvailabilityCell, setSelectedAvailabilityCell] = useState<{
     day: DayOfWeek;
@@ -373,6 +397,21 @@ export const GroupWorkspacePage: React.FC = () => {
       <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
         <BackButton
           fallbackPath={resolvedDeskId ? `/desks/${resolvedDeskId}/groups` : '/groups'}
+          onBeforeNavigate={() => {
+            if (availabilityModalOpen) {
+              setAvailabilityModalOpen(false);
+              setSelectedAvailabilityCell(null);
+              return true;
+            }
+            if (addMembersModalOpen) {
+              setAddMembersModalOpen(false);
+              return true;
+            }
+            if (activeTab !== 'overview') {
+              handleTabChange('overview');
+              return true;
+            }
+          }}
         />
 
         {/* Group Hero Header */}
@@ -547,7 +586,7 @@ export const GroupWorkspacePage: React.FC = () => {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => handleTabChange(tab.id)}
                   className={`px-3.5 py-2.5 rounded-xl text-xs font-extrabold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                     isActive
                       ? 'bg-[#2563EB] text-white shadow-xs'

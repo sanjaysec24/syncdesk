@@ -572,6 +572,16 @@ service cloud.firestore {
         || (members is list && (uid in members || members.size() == 0));
     }
 
+    function canAccessGroupData(data, uid) {
+      return isGroupMemberData(data, uid)
+        || data.get('createdBy', '') == uid
+        || (
+          data.get('visibility', 'desk') == 'desk'
+          && isGroupActiveForCollaboration(data)
+          && isActiveDeskMember(groupParentDeskId(data), uid)
+        );
+    }
+
     function isGroupActiveForCollaboration(data) {
       let gStatus = data.get('groupStatus', 'approved');
       let statusVal = data.get('status', 'active');
@@ -878,7 +888,7 @@ service cloud.firestore {
           && isUserAccountActive(request.auth.uid)
           && groupExists(groupId)
           && parentGroupDoc(groupId).data.get('isDeleted', false) != true
-          && isGroupMemberData(parentGroupDoc(groupId).data, request.auth.uid)
+          && canAccessGroupData(parentGroupDoc(groupId).data, request.auth.uid)
         );
         allow create: if isValidId(announcementId) && (
           isAdmin() || (
@@ -923,7 +933,7 @@ service cloud.firestore {
           && isUserAccountActive(request.auth.uid)
           && groupExists(groupId)
           && parentGroupDoc(groupId).data.get('isDeleted', false) != true
-          && isGroupMemberData(parentGroupDoc(groupId).data, request.auth.uid)
+          && canAccessGroupData(parentGroupDoc(groupId).data, request.auth.uid)
         );
         allow create: if isValidId(projectId) && (
           isAdmin() || (
@@ -987,7 +997,7 @@ service cloud.firestore {
           && isUserAccountActive(request.auth.uid)
           && groupExists(groupId)
           && parentGroupDoc(groupId).data.get('isDeleted', false) != true
-          && isGroupMemberData(parentGroupDoc(groupId).data, request.auth.uid)
+          && canAccessGroupData(parentGroupDoc(groupId).data, request.auth.uid)
         );
         allow create: if isValidId(activityId)
           && isValidGroupActivityCreate(request.resource.data, groupId, request.auth.uid)
@@ -1013,7 +1023,7 @@ service cloud.firestore {
           && isUserAccountActive(request.auth.uid)
           && groupExists(groupId)
           && parentGroupDoc(groupId).data.get('isDeleted', false) != true
-          && isGroupMemberData(parentGroupDoc(groupId).data, request.auth.uid)
+          && canAccessGroupData(parentGroupDoc(groupId).data, request.auth.uid)
         );
         allow create: if isValidId(messageId)
           && isValidGroupMessageCreate(request.resource.data, groupId, request.auth.uid)
