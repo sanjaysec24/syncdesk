@@ -129,8 +129,17 @@ export const chatService = {
       throw new Error('Attachment image URL must use https://.');
     }
 
-    const userSnap = await getDoc(doc(db, 'users', message.senderId));
-    if (userSnap.exists()) {
+    let userSnap;
+    try {
+      userSnap = await getDoc(doc(db, 'users', message.senderId));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `users/${message.senderId}`, {
+        fallbackMessage: 'Unable to verify messaging permissions for your account.',
+        throwFormatted: true
+      });
+    }
+
+    if (userSnap && userSnap.exists()) {
       const userData = userSnap.data() as any;
       if (isUserAccountDeactivated(userData)) {
         throw new Error('Your account has been deactivated by an administrator.');
@@ -149,17 +158,29 @@ export const chatService = {
       : message.channelId || 'general';
     const messageType = message.messageType || computeChatMessageType(trimmedContent, trimmedImageUrl);
 
+    const rawSenderName = isValidSnapshotDisplayName(message.senderName)
+      ? sanitizeFullNameInput(message.senderName)
+      : 'User';
+    const boundedSenderName = (rawSenderName || 'User').slice(0, 120);
+
+    const rawAvatar = typeof message.senderAvatar === 'string' ? message.senderAvatar.trim() : '';
+    const safeSenderAvatar =
+      rawAvatar && !rawAvatar.startsWith('data:') && rawAvatar.length <= 1000 ? rawAvatar : '';
+
+    const normalizedSenderRole: ChatMessage['senderRole'] =
+      message.senderRole === 'admin' || message.senderRole === 'faculty'
+        ? message.senderRole
+        : 'student';
+
     const payload = stripUndefinedDeep({
       senderId: message.senderId,
-      senderName: isValidSnapshotDisplayName(message.senderName)
-        ? sanitizeFullNameInput(message.senderName)
-        : 'User',
-      senderAvatar: message.senderAvatar || '',
-      senderRole: message.senderRole || 'student',
-      content: trimmedContent,
+      senderName: boundedSenderName,
+      senderAvatar: safeSenderAvatar,
+      senderRole: normalizedSenderRole,
+      content: trimmedContent.slice(0, 4000),
       messageType,
       ...(trimmedImageUrl ? { imageUrl: trimmedImageUrl } : {}),
-      ...(message.imagePublicId ? { imagePublicId: message.imagePublicId } : {}),
+      ...(message.imagePublicId ? { imagePublicId: message.imagePublicId.slice(0, 300) } : {}),
       channelId: resolvedChannelId,
       ...(message.groupId ? { groupId: message.groupId, channelType: 'group' as const } : {}),
       ...(message.deskId ? { deskId: message.deskId } : {}),

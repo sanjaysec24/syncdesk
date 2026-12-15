@@ -1,6 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert';
 import { buildFirestoreErrorInfo, formatFirestoreErrorMessage, OperationType } from './firestoreError';
+import { isGroupMember } from './groupGovernance';
 
 test('firestoreError formatting translates permission-denied errors correctly', () => {
   const err = { code: 'permission-denied', message: 'Missing or insufficient permissions.' };
@@ -21,4 +24,44 @@ test('buildFirestoreErrorInfo captures operation type and path metadata', () => 
   assert.strictEqual(info.operationType, OperationType.CREATE);
   assert.strictEqual(info.path, 'groups/group123/projects');
   assert.strictEqual(info.error, 'Test error');
+});
+
+test('firestore.rules avoids unsafe unguarded request.auth.token custom-claim dot access and enforces strict group message rules', () => {
+  const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
+  const rulesText = fs.readFileSync(rulesPath, 'utf8');
+
+  // Ensure custom claims use safe .get(...) instead of unguarded dot notation
+  assert.strictEqual(
+    /request\.auth\.token\.(admin|role|adminTier|superAdmin|super_admin)\b/.test(rulesText),
+    false,
+    'Custom claims on request.auth.token must use .get() to avoid undefined-property evaluation errors'
+  );
+
+  // Ensure group subcollections enforce strict membership without empty-array wildcard bypass
+  assert.strictEqual(
+    rulesText.includes('members.size() == 0'),
+    false,
+    'isGroupMemberData must not grant membership to arbitrary users when members is empty'
+  );
+  assert.ok(
+    rulesText.includes('match /messages/{messageId}'),
+    'Group Team Discussion subcollection rule must be defined'
+  );
+  assert.strictEqual(
+    /allow read,\s*write:\s*if\s*true\b/.test(rulesText),
+    false,
+    'firestore.rules must never allow unguarded read/write'
+  );
+});
+
+test('isGroupMember identifies leader and explicit members strictly', () => {
+  const group = {
+    id: 'g1',
+    leaderId: 'uid-leader',
+    createdBy: 'uid-leader',
+    members: ['uid-leader', 'uid-m2', 'uid-m3']
+  };
+  assert.strictEqual(isGroupMember(group, 'uid-leader'), true);
+  assert.strictEqual(isGroupMember(group, 'uid-m2'), true);
+  assert.strictEqual(isGroupMember(group, 'uid-outsider'), false);
 });

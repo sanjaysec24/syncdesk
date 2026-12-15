@@ -26,7 +26,7 @@ service cloud.firestore {
 
     function isActiveAdminRegistryDoc(uid) {
       return adminRegistryExists(uid)
-        && get(/databases/$(database)/documents/admins/$(uid)).data.get('active', false) == true
+        && get(/databases/$(database)/documents/admins/$(uid)).data.get('active', true) == true
         && get(/databases/$(database)/documents/admins/$(uid)).data.get('isDeleted', false) != true
         && (
           get(/databases/$(database)/documents/admins/$(uid)).data.get('tier', '') in ['admin', 'super_admin']
@@ -39,7 +39,7 @@ service cloud.firestore {
     function notRevokedInAdminRegistry(uid) {
       return !adminRegistryExists(uid)
         || (
-          get(/databases/$(database)/documents/admins/$(uid)).data.get('active', false) == true
+          get(/databases/$(database)/documents/admins/$(uid)).data.get('active', true) == true
           && get(/databases/$(database)/documents/admins/$(uid)).data.get('isDeleted', false) != true
         );
     }
@@ -48,13 +48,13 @@ service cloud.firestore {
       return isAuthenticated()
         && notRevokedInAdminRegistry(request.auth.uid)
         && (
-          request.auth.token.superAdmin == true
-          || request.auth.token.super_admin == true
-          || request.auth.token.adminTier == 'super_admin'
-          || request.auth.token.role == 'super_admin'
+          request.auth.token.get('superAdmin', false) == true
+          || request.auth.token.get('super_admin', false) == true
+          || request.auth.token.get('adminTier', '') == 'super_admin'
+          || request.auth.token.get('role', '') == 'super_admin'
           || (
             adminRegistryExists(request.auth.uid)
-            && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('active', false) == true
+            && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('active', true) == true
             && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('isDeleted', false) != true
             && (
               get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('tier', '') == 'super_admin'
@@ -69,9 +69,9 @@ service cloud.firestore {
       return isAuthenticated()
         && notRevokedInAdminRegistry(request.auth.uid)
         && (
-          request.auth.token.admin == true
-          || request.auth.token.role == 'admin'
-          || request.auth.token.adminTier in ['admin', 'super_admin']
+          request.auth.token.get('admin', false) == true
+          || request.auth.token.get('role', '') in ['admin', 'super_admin']
+          || request.auth.token.get('adminTier', '') in ['admin', 'super_admin']
           || isSuperAdmin()
           || isActiveAdminRegistryDoc(request.auth.uid)
         );
@@ -563,18 +563,18 @@ service cloud.firestore {
     function isGroupLeaderData(data, uid) {
       let leaderId = data.get('leaderId', '');
       let createdBy = data.get('createdBy', '');
-      return (leaderId == uid) || (createdBy == uid) || (leaderId == '' && createdBy == '');
+      return (leaderId == uid) || (leaderId == '' && createdBy == uid);
     }
 
     function isGroupMemberData(data, uid) {
       let members = data.get('members', []);
       return isGroupLeaderData(data, uid)
-        || (members is list && (uid in members || members.size() == 0));
+        || data.get('createdBy', '') == uid
+        || (members is list && uid in members);
     }
 
     function canAccessGroupData(data, uid) {
       return isGroupMemberData(data, uid)
-        || data.get('createdBy', '') == uid
         || (
           data.get('visibility', 'desk') == 'desk'
           && isGroupActiveForCollaboration(data)
@@ -589,7 +589,7 @@ service cloud.firestore {
       let isDel = data.get('isDeleted', false);
       let isSusp = data.get('isSuspended', false);
 
-      return (gStatus == null || gStatus == 'approved' || gStatus == 'pending' || gStatus == '')
+      return (gStatus == null || gStatus == 'approved' || gStatus == '')
         && (isDel != true)
         && (isSusp != true)
         && (isActiveVal != false)
@@ -888,7 +888,7 @@ service cloud.firestore {
           && isUserAccountActive(request.auth.uid)
           && groupExists(groupId)
           && parentGroupDoc(groupId).data.get('isDeleted', false) != true
-          && canAccessGroupData(parentGroupDoc(groupId).data, request.auth.uid)
+          && isGroupMemberData(parentGroupDoc(groupId).data, request.auth.uid)
         );
         allow create: if isValidId(announcementId) && (
           isAdmin() || (
@@ -933,7 +933,7 @@ service cloud.firestore {
           && isUserAccountActive(request.auth.uid)
           && groupExists(groupId)
           && parentGroupDoc(groupId).data.get('isDeleted', false) != true
-          && canAccessGroupData(parentGroupDoc(groupId).data, request.auth.uid)
+          && isGroupMemberData(parentGroupDoc(groupId).data, request.auth.uid)
         );
         allow create: if isValidId(projectId) && (
           isAdmin() || (
@@ -997,7 +997,7 @@ service cloud.firestore {
           && isUserAccountActive(request.auth.uid)
           && groupExists(groupId)
           && parentGroupDoc(groupId).data.get('isDeleted', false) != true
-          && canAccessGroupData(parentGroupDoc(groupId).data, request.auth.uid)
+          && isGroupMemberData(parentGroupDoc(groupId).data, request.auth.uid)
         );
         allow create: if isValidId(activityId)
           && isValidGroupActivityCreate(request.resource.data, groupId, request.auth.uid)
@@ -1007,10 +1007,7 @@ service cloud.firestore {
               && isUserAccountActive(request.auth.uid)
               && groupExists(groupId)
               && parentGroupDoc(groupId).data.get('isDeleted', false) != true
-              && (
-                isGroupMemberData(parentGroupDoc(groupId).data, request.auth.uid)
-                || parentGroupDoc(groupId).data.get('createdBy', '') == request.auth.uid
-              )
+              && isGroupMemberData(parentGroupDoc(groupId).data, request.auth.uid)
             )
           );
         allow update, delete: if false;
@@ -1023,7 +1020,7 @@ service cloud.firestore {
           && isUserAccountActive(request.auth.uid)
           && groupExists(groupId)
           && parentGroupDoc(groupId).data.get('isDeleted', false) != true
-          && canAccessGroupData(parentGroupDoc(groupId).data, request.auth.uid)
+          && isGroupMemberData(parentGroupDoc(groupId).data, request.auth.uid)
         );
         allow create: if isValidId(messageId)
           && isValidGroupMessageCreate(request.resource.data, groupId, request.auth.uid)
