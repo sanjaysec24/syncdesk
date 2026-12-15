@@ -479,21 +479,22 @@ export const StudentDashboardPage: React.FC = () => {
       <Header onDiscoverDesksClick={scrollToAvailableDesks} />
 
       {/* Main Content */}
-      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-9 relative z-10">
+      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-3 pb-8 sm:py-10 space-y-4 sm:space-y-9 relative z-10">
         {/* Workspace Introduction */}
         <WorkspaceIntro
           title="Student Workspace"
           userName={resolveUserDisplayName(currentUser, 'User')}
           subtitle="Your academic workspace to manage desks, timetables, and campus collaboration."
+          compactMobile
         />
 
         <CampusAnnouncementsStrip role="student" />
 
         {/* SECTION 1 — MY DESKS */}
-        <section aria-labelledby="my-desks-heading" className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+        <section aria-labelledby="my-desks-heading" className="space-y-3 sm:space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1 sm:gap-2">
             <div>
-              <h2 id="my-desks-heading" className="text-xl sm:text-2xl font-extrabold text-[#14264B] tracking-tight">
+              <h2 id="my-desks-heading" className="text-lg sm:text-2xl font-extrabold text-[#14264B] tracking-tight">
                 My Desks
               </h2>
               <p className="text-xs sm:text-sm text-slate-500">
