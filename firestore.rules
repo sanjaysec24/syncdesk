@@ -556,6 +556,25 @@ service cloud.firestore {
       );
     }
 
+    // Query-compatible variant for `allow list` where `resource.data.deskId`
+    // is equality-constrained by the client query (`where('deskId', '==', deskId)`)
+    // without invoking `.size()` on `resource.data.deskId`.
+    function isActiveDeskMemberForList(deskId, uid) {
+      return (
+        exists(/databases/$(database)/documents/deskMembers/$(deskId + '_' + uid))
+        && get(/databases/$(database)/documents/deskMembers/$(deskId + '_' + uid)).data.get('status', 'active') == 'active'
+      ) || (
+        exists(/databases/$(database)/documents/desks/$(deskId))
+        && (
+          get(/databases/$(database)/documents/desks/$(deskId)).data.get('leaderId', '') == uid
+          || (
+            get(/databases/$(database)/documents/desks/$(deskId)).data.get('members', []) is list
+            && uid in get(/databases/$(database)/documents/desks/$(deskId)).data.get('members', [])
+          )
+        )
+      );
+    }
+
     function groupParentDeskId(data) {
       return data.get('deskId', data.get('parentDeskId', ''));
     }
@@ -749,15 +768,14 @@ service cloud.firestore {
         isAuthenticated()
         && isUserAccountActive(request.auth.uid)
         && (
-          (resource.data.members is list && request.auth.uid in resource.data.members)
+          request.auth.uid in resource.data.members
           || resource.data.leaderId == request.auth.uid
           || resource.data.createdBy == request.auth.uid
           || (
-            resource.data.deskId is string
-            && resource.data.visibility == 'desk'
-            && (resource.data.get('groupStatus', 'approved') in ['approved', 'pending'])
+            resource.data.visibility == 'desk'
+            && resource.data.groupStatus == 'approved'
             && resource.data.status == 'active'
-            && isActiveDeskMember(resource.data.deskId, request.auth.uid)
+            && isActiveDeskMemberForList(resource.data.deskId, request.auth.uid)
           )
         )
       );

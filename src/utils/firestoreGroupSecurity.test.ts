@@ -65,3 +65,44 @@ test('isGroupMember identifies leader and explicit members strictly', () => {
   assert.strictEqual(isGroupMember(group, 'uid-m2'), true);
   assert.strictEqual(isGroupMember(group, 'uid-outsider'), false);
 });
+
+test('firestore.rules /groups allow list aligns directly with client query constraints while preserving isolation', () => {
+  const rulesPath = path.resolve(process.cwd(), 'firestore.rules');
+  const rulesText = fs.readFileSync(rulesPath, 'utf8');
+  const groupServicePath = path.resolve(process.cwd(), 'src/services/groupService.ts');
+  const groupServiceText = fs.readFileSync(groupServicePath, 'utf8');
+
+  const listMatch = rulesText.match(/match \/groups\/\{groupId\}[\s\S]*?(allow list:[\s\S]*?\n\s*\);\n)/);
+  assert.ok(listMatch, 'match /groups/{groupId} allow list rule must exist');
+  const allowListBlock = listMatch[1];
+
+  // Must not use resource.data.get(...) in allow list (fails Firestore static query validation)
+  assert.strictEqual(
+    /resource\.data\.get\(/.test(allowListBlock),
+    false,
+    'groups allow list must not call resource.data.get(...) because Firestore cannot prove it against .where() clauses'
+  );
+
+  // Must not require extra resource.data.members is list inside allow list (array-contains proves in)
+  assert.strictEqual(
+    allowListBlock.includes('resource.data.members is list'),
+    false,
+    'groups allow list should match request.auth.uid in resource.data.members directly for array-contains queries'
+  );
+
+  // Must check direct approved + desk + active fields aligned with subscribeToDeskGroups discoverable query
+  assert.ok(allowListBlock.includes("resource.data.visibility == 'desk'"));
+  assert.ok(allowListBlock.includes("resource.data.groupStatus == 'approved'"));
+  assert.ok(allowListBlock.includes("resource.data.status == 'active'"));
+  assert.ok(allowListBlock.includes('isActiveDeskMemberForList(resource.data.deskId, request.auth.uid)'));
+
+  // Verify client discoverable query mirrors those exact constraints
+  assert.ok(groupServiceText.includes("where('deskId', '==', deskId)"));
+  assert.ok(groupServiceText.includes("where('visibility', '==', 'desk')"));
+  assert.ok(groupServiceText.includes("where('groupStatus', '==', 'approved')"));
+  assert.ok(groupServiceText.includes("where('status', '==', 'active')"));
+
+  // Preserve Team Discussion subcollection rule intact
+  assert.ok(rulesText.includes('match /messages/{messageId}'));
+});
+
