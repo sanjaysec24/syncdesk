@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { User as UserIcon } from 'lucide-react';
+import { optimizeCloudinaryImageUrl } from '../../utils/cloudinaryMedia';
 
 const LEGACY_PLACEHOLDER_AVATAR_ID = 'photo-1535713875002-d1d0cf377fde';
 
@@ -35,8 +36,10 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   if (showImage) {
     return (
       <img
-        src={src!}
+        src={optimizeCloudinaryImageUrl(src)}
         alt={name}
+        loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setImgError(true)}
         className={`${className} ${roundedClassName} object-cover bg-slate-100`}

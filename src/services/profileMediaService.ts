@@ -101,12 +101,12 @@ export const profileMediaService = {
   async uploadAvatar(
     uid: string,
     blob: Blob,
-    fileName = 'avatar.jpg',
+    fileName = 'avatar.webp',
     previousPublicId?: string,
     onProgress?: (percent: number) => void
   ): Promise<{ url: string; publicId: string; storagePath: string }> {
     assertAuthenticatedUid(uid);
-    const safeName = sanitizeFileName(fileName, 'avatar.jpg');
+    const safeName = sanitizeFileName(fileName, 'avatar.webp');
     const result = await cloudinaryService.uploadImage(blob, {
       folder: `users/${uid}/avatar`,
       fileName: safeName,
@@ -123,12 +123,12 @@ export const profileMediaService = {
   async uploadCoverPhoto(
     uid: string,
     blob: Blob,
-    fileName = 'cover.jpg',
+    fileName = 'cover.webp',
     previousPublicId?: string,
     onProgress?: (percent: number) => void
   ): Promise<{ url: string; publicId: string; storagePath: string }> {
     assertAuthenticatedUid(uid);
-    const safeName = sanitizeFileName(fileName, 'cover.jpg');
+    const safeName = sanitizeFileName(fileName, 'cover.webp');
     const result = await cloudinaryService.uploadImage(blob, {
       folder: `users/${uid}/cover`,
       fileName: safeName,

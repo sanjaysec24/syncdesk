@@ -6,6 +6,7 @@ import {
   CLOUDINARY_IMAGE_ACCEPT,
   createLocalPreviewUrl,
   isSafeImageUrl,
+  optimizeCloudinaryImageUrl,
   revokeLocalPreviewUrl,
   validateCloudinaryImageFile
 } from '../utils/cloudinaryMedia';
@@ -302,8 +303,10 @@ export const ChatPage: React.FC = () => {
                               className="block rounded-xl overflow-hidden border border-black/10 cursor-pointer hover:opacity-95 transition-opacity"
                             >
                               <img
-                                src={safeImg}
+                                src={optimizeCloudinaryImageUrl(safeImg)}
                                 alt="Chat attachment"
+                                loading="lazy"
+                                decoding="async"
                                 referrerPolicy="no-referrer"
                                 onError={() =>
                                   setBrokenImageIds(prev => ({ ...prev, [msg.id]: true }))

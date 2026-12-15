@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import { isSafeImageUrl } from '../../utils/cloudinaryMedia';
+import { isSafeImageUrl, optimizeCloudinaryImageUrl } from '../../utils/cloudinaryMedia';
 
 interface ImageLightboxModalProps {
   imageUrl: string | null;
@@ -68,8 +68,9 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
         </div>
       ) : (
         <img
-          src={imageUrl}
+          src={optimizeCloudinaryImageUrl(imageUrl)}
           alt={alt}
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
           className="max-w-full max-h-[88vh] rounded-2xl shadow-2xl object-contain"

@@ -5,6 +5,7 @@ import {
   cloudinaryService,
   createLocalPreviewUrl,
   isSafeImageUrl,
+  optimizeCloudinaryImageUrl,
   revokeLocalPreviewUrl,
   validateCloudinaryImageFile
 } from '../../services/cloudinaryService';
@@ -50,7 +51,7 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
   const [localPreviewUrl, setLocalPreviewUrl] = useState('');
   const [imgBroken, setImgBroken] = useState(false);
 
-  const displayedUrl = localPreviewUrl || (value.url || '').trim();
+  const displayedUrl = localPreviewUrl || optimizeCloudinaryImageUrl((value.url || '').trim());
   const hasValidPreview = Boolean(displayedUrl && isSafeImageUrl(displayedUrl) && !imgBroken);
 
   useEffect(() => {
@@ -179,6 +180,7 @@ export const ImageUploadField: React.FC<ImageUploadFieldProps> = ({
             <img
               src={displayedUrl}
               alt={`${label} preview`}
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={() => setImgBroken(true)}
               className="w-14 h-14 rounded-xl object-cover border border-slate-200 bg-white shrink-0"

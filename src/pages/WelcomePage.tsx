@@ -107,18 +107,27 @@ export const WelcomePage: React.FC = () => {
         {/* Official Three-Logo Institutional Header */}
         <header className="flex flex-wrap items-center justify-center gap-4 sm:gap-10 py-4 px-2 sm:px-6 mx-auto max-w-3xl">
           <img
-            src="/sec.png"
+            src="/sec.webp"
             alt="Saveetha Engineering College"
+            width={2406}
+            height={551}
+            decoding="async"
             className="h-6 sm:h-11 w-auto object-contain shrink-0"
           />
           <img
-            src="/sd.png"
+            src="/sd.webp"
             alt="Sync Desk"
+            width={1578}
+            height={344}
+            decoding="async"
             className="h-6 sm:h-11 w-auto object-contain shrink-0"
           />
           <img
-            src="/il.png"
+            src="/il.webp"
             alt="AICTE Idea Lab"
+            width={821}
+            height={1277}
+            decoding="async"
             className="h-9 sm:h-14 w-auto object-contain shrink-0"
           />
         </header>

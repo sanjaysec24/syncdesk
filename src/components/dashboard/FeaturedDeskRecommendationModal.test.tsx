@@ -98,5 +98,5 @@ test('FeaturedDeskRecommendationModal renders required heading, subtitle, CTAs, 
   assert.match(html, /Join Desk/);
   assert.match(html, /Pending Approval/);
   assert.match(html, /Network timeout while joining\./);
-  assert.match(html, /https:\/\/res\.cloudinary\.com\/demo\/image\/upload\/sample\.jpg/);
+  assert.match(html, /https:\/\/res\.cloudinary\.com\/demo\/image\/upload\/f_auto,q_auto\/sample\.jpg/);
 });

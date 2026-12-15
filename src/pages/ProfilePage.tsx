@@ -49,7 +49,7 @@ import { BackButton } from '../components/common/BackButton';
 import { UserAvatar, hasCustomAvatarUrl } from '../components/common/UserAvatar';
 import { ImageCropModal } from '../components/profile/ImageCropModal';
 import { ResumePreviewModal } from '../components/profile/ResumePreviewModal';
-import { CLOUDINARY_IMAGE_ACCEPT, isSafeImageUrl } from '../utils/cloudinaryMedia';
+import { CLOUDINARY_IMAGE_ACCEPT, isSafeImageUrl, optimizeCloudinaryImageUrl } from '../utils/cloudinaryMedia';
 import {
   isValidFullNameInput,
   needsFullNameCorrection,
@@ -776,8 +776,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
           <div className="relative h-40 sm:h-52 w-full overflow-hidden bg-gradient-to-r from-[#14264B] via-[#1E3A8A] to-[#2563EB]">
             {hasCoverPhoto ? (
               <img
-                src={profileUser.coverPhoto}
+                src={optimizeCloudinaryImageUrl(profileUser.coverPhoto)}
                 alt={`${displayName} cover`}
+                decoding="async"
                 referrerPolicy="no-referrer"
                 onError={() => setCoverBroken(true)}
                 className="w-full h-full object-cover"

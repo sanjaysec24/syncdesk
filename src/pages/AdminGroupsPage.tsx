@@ -12,6 +12,7 @@ import {
   isGroupArchivedOrSuspended
 } from '../utils/groupGovernance';
 import { useUserProfilesMap } from '../hooks/useUserProfilesMap';
+import { optimizeCloudinaryImageUrl } from '../utils/cloudinaryMedia';
 import {
   getDisplayNameInitials,
   resolveNameByUid,
@@ -535,8 +536,10 @@ export const AdminGroupsPage: React.FC = () => {
                       <div className="flex items-center gap-2.5 min-w-0">
                         {leader?.avatar ? (
                           <img
-                            src={leader.avatar}
+                            src={optimizeCloudinaryImageUrl(leader.avatar)}
                             alt={leaderName}
+                            loading="lazy"
+                            decoding="async"
                             className="w-9 h-9 rounded-xl object-cover shrink-0"
                           />
                         ) : (

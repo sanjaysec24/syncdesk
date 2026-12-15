@@ -20,6 +20,7 @@ import { formatMembershipTimestamp, toTimestampMillis } from '../utils/membershi
 import { getDisplayNameInitials, resolveUserDisplayName } from '../utils/userDisplayName';
 import { GroupTeam, Role, User } from '../types';
 import { AdminLayout } from '../components/admin/AdminLayout';
+import { optimizeCloudinaryImageUrl } from '../utils/cloudinaryMedia';
 
 type MembershipTab = 'pending' | 'active' | 'rejected';
 
@@ -820,8 +821,9 @@ export const AdminMembershipsPage: React.FC = () => {
               <div className="flex items-center gap-4">
                 {profileRecord.userProfile.avatar ? (
                   <img
-                    src={profileRecord.userProfile.avatar}
+                    src={optimizeCloudinaryImageUrl(profileRecord.userProfile.avatar)}
                     alt={profileRecord.userName}
+                    decoding="async"
                     className="w-16 h-16 rounded-2xl object-cover border border-slate-200 shrink-0"
                   />
                 ) : (

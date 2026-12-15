@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { isSafeImageUrl } from '../../utils/cloudinaryMedia';
+import { isSafeImageUrl, optimizeCloudinaryImageUrl } from '../../utils/cloudinaryMedia';
 
 interface CoverBannerProps {
   src?: string | null;
@@ -7,6 +7,7 @@ interface CoverBannerProps {
   heightClass?: string;
   className?: string;
   showDefaultWhenEmpty?: boolean;
+  priority?: boolean;
   children?: React.ReactNode;
 }
 
@@ -16,11 +17,12 @@ export const CoverBanner: React.FC<CoverBannerProps> = ({
   heightClass = 'h-24',
   className = '',
   showDefaultWhenEmpty = false,
+  priority = false,
   children
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
-  const cleanSrc = (src || '').trim();
+  const cleanSrc = optimizeCloudinaryImageUrl(src);
   const hasValidImg = Boolean(cleanSrc && isSafeImageUrl(cleanSrc) && !imgFailed);
 
   useEffect(() => {
@@ -39,6 +41,8 @@ export const CoverBanner: React.FC<CoverBannerProps> = ({
         <img
           src={cleanSrc}
           alt={alt}
+          loading={priority ? 'eager' : 'lazy'}
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
           className="w-full h-full object-cover"

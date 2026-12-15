@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Code, Cpu, FlaskConical, Layers, Lightbulb, Trophy, Users } from 'lucide-react';
 import { GroupTeam } from '../../types';
 import { isSafeExternalUrl } from '../../utils/groupGovernance';
+import { optimizeCloudinaryImageUrl } from '../../utils/cloudinaryMedia';
 
 interface GroupAvatarBadgeProps {
   name?: string;
@@ -49,8 +50,10 @@ export const GroupAvatarBadge: React.FC<GroupAvatarBadgeProps> = ({
   if (hasValidImage) {
     return (
       <img
-        src={cleanAvatar}
+        src={optimizeCloudinaryImageUrl(cleanAvatar)}
         alt={name}
+        loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setImgError(true)}
         className={`${sizeClass} ${roundedClass} object-cover border-2 border-white shadow-sm bg-slate-100 shrink-0`}

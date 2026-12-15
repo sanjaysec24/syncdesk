@@ -429,8 +429,8 @@ export const DeskFormModal: React.FC<DeskFormModalProps> = ({
               folder={`desks/${folderSlug}/avatar`}
               value={{ url: avatar, publicId: avatarPublicId }}
               disabled={submitting}
-              urlPlaceholder="Optional thumbnail URL (https://... or /il.png)"
-              presetAction={{ label: 'IDEA Logo', url: '/il.png' }}
+              urlPlaceholder="Optional thumbnail URL (https://... or /il.webp)"
+              presetAction={{ label: 'IDEA Logo', url: '/il.webp' }}
               fallbackNode={
                 <DeskIconBadge
                   name={name || 'Desk Preview'}

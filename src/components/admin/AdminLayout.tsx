@@ -20,6 +20,7 @@ import { adminDashboardService } from '../../services';
 import { NotificationItem } from '../../types';
 import { BackButton } from '../common/BackButton';
 import { getDisplayNameInitials, resolveUserDisplayName } from '../../utils/userDisplayName';
+import { optimizeCloudinaryImageUrl } from '../../utils/cloudinaryMedia';
 
 interface AdminLayoutProps {
   title: string;
@@ -146,7 +147,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ title, subtitle, child
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-white border-r border-slate-200/80 z-30">
         <div className="px-5 py-4 border-b border-slate-100">
           <Link to="/admin/dashboard" className="block" aria-label="Sync Desk Admin Home">
-            <img src="/sd.png" alt="Sync Desk" className="h-7 w-auto object-contain" />
+            <img src="/sd.webp" alt="Sync Desk" width={1578} height={344} decoding="async" className="h-7 w-auto object-contain" />
           </Link>
           <div className="mt-3 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
             <span>Admin Control</span>
@@ -187,7 +188,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ title, subtitle, child
           <aside className="relative w-72 max-w-[85vw] bg-white h-full border-r border-slate-200 shadow-xl flex flex-col z-10">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
               <Link to="/admin/dashboard" onClick={() => setMobileDrawerOpen(false)} aria-label="Sync Desk Admin Home">
-                <img src="/sd.png" alt="Sync Desk" className="h-7 w-auto object-contain" />
+                <img src="/sd.webp" alt="Sync Desk" width={1578} height={344} decoding="async" className="h-7 w-auto object-contain" />
               </Link>
               <button
                 type="button"
@@ -343,8 +344,9 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ title, subtitle, child
                 >
                   {currentUser.avatar ? (
                     <img
-                      src={currentUser.avatar}
+                      src={optimizeCloudinaryImageUrl(currentUser.avatar)}
                       alt={displayName}
+                      decoding="async"
                       className="w-8 h-8 rounded-lg object-cover border border-white"
                     />
                   ) : (

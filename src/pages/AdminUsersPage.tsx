@@ -21,6 +21,7 @@ import { useApp } from '../context/AppContext';
 import { userService } from '../services/userService';
 import { isUserAccountDeactivated } from '../utils/adminGovernance';
 import { buildMemberProfilePath } from '../utils/memberProfile';
+import { optimizeCloudinaryImageUrl } from '../utils/cloudinaryMedia';
 import {
   getDisplayNameInitials,
   matchesUserDisplayNameQuery,
@@ -508,7 +509,7 @@ export const AdminUsersPage: React.FC = () => {
                         <td className="py-3.5 px-5">
                           <div className="flex items-center gap-3">
                             {u.avatar ? (
-                              <img src={u.avatar} alt={displayName} className="w-9 h-9 rounded-xl object-cover border" />
+                              <img src={optimizeCloudinaryImageUrl(u.avatar)} alt={displayName} loading="lazy" decoding="async" className="w-9 h-9 rounded-xl object-cover border" />
                             ) : (
                               <div className="w-9 h-9 rounded-xl bg-blue-100 text-[#2563EB] text-xs font-bold flex items-center justify-center">
                                 {getDisplayNameInitials(displayName, 'U')}
@@ -599,7 +600,7 @@ export const AdminUsersPage: React.FC = () => {
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         {u.avatar ? (
-                          <img src={u.avatar} alt={displayName} className="w-10 h-10 rounded-xl object-cover border" />
+                          <img src={optimizeCloudinaryImageUrl(u.avatar)} alt={displayName} loading="lazy" decoding="async" className="w-10 h-10 rounded-xl object-cover border" />
                         ) : (
                           <div className="w-10 h-10 rounded-xl bg-blue-100 text-[#2563EB] text-xs font-bold flex items-center justify-center">
                             {getDisplayNameInitials(displayName, 'U')}
@@ -687,7 +688,7 @@ export const AdminUsersPage: React.FC = () => {
                 return (
                   <div className="text-center space-y-3">
                     {activeSelectedUser.avatar ? (
-                      <img src={activeSelectedUser.avatar} alt={selectedDisplayName} className="w-20 h-20 rounded-2xl object-cover border-2 border-white shadow-md mx-auto" />
+                      <img src={optimizeCloudinaryImageUrl(activeSelectedUser.avatar)} alt={selectedDisplayName} decoding="async" className="w-20 h-20 rounded-2xl object-cover border-2 border-white shadow-md mx-auto" />
                     ) : (
                       <div className="w-20 h-20 rounded-2xl bg-[#2563EB] text-white text-2xl font-bold flex items-center justify-center mx-auto">
                         {getDisplayNameInitials(selectedDisplayName, 'U')}

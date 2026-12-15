@@ -18,6 +18,7 @@ import { isSafeExternalUrl } from '../../utils/groupGovernance';
 import {
   CLOUDINARY_IMAGE_ACCEPT,
   isSafeImageUrl,
+  optimizeCloudinaryImageUrl,
   validateCloudinaryImageFile
 } from '../../utils/cloudinaryMedia';
 import { ImageLightboxModal } from '../common/ImageLightboxModal';
@@ -323,8 +324,11 @@ export const GroupProjectsTab: React.FC<GroupProjectsTabProps> = ({
                       className="block w-full h-44 bg-slate-200 overflow-hidden cursor-pointer"
                     >
                       <img
-                        src={safeImg}
+                        src={optimizeCloudinaryImageUrl(safeImg)}
                         alt={project.title}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
                       />
                     </button>
@@ -575,8 +579,10 @@ export const GroupProjectsTab: React.FC<GroupProjectsTabProps> = ({
                 </div>
                 {imageUrl && isSafeImageUrl(imageUrl) && (
                   <img
-                    src={imageUrl}
+                    src={optimizeCloudinaryImageUrl(imageUrl)}
                     alt="Project preview"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
                     className="w-full h-36 object-cover rounded-xl border border-slate-200"
                   />
                 )}

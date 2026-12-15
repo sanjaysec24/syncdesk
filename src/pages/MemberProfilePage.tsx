@@ -48,6 +48,7 @@ import {
   sanitizePublicMemberProfile
 } from '../utils/memberProfile';
 import { formatFirestoreErrorMessage } from '../utils/firestoreError';
+import { optimizeCloudinaryImageUrl } from '../utils/cloudinaryMedia';
 
 interface SharedMemberProjectItem {
   project: GroupProject;
@@ -543,8 +544,9 @@ export const MemberProfilePage: React.FC = () => {
           <div className="relative h-44 sm:h-56 w-full overflow-hidden bg-gradient-to-r from-[#14264B] via-[#1E3A8A] to-[#2563EB]">
             {sanitized.coverPhoto && !coverBroken ? (
               <img
-                src={sanitized.coverPhoto}
+                src={optimizeCloudinaryImageUrl(sanitized.coverPhoto)}
                 alt={`${sanitized.name} cover`}
+                decoding="async"
                 referrerPolicy="no-referrer"
                 onError={() => setCoverBroken(true)}
                 style={

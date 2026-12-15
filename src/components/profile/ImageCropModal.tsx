@@ -28,6 +28,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
   const [offsetX, setOffsetX] = useState(0); // -100 to 100 (% of max pan)
   const [offsetY, setOffsetY] = useState(0); // -100 to 100 (% of max pan)
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
+  const [localError, setLocalError] = useState('');
   const [dragging, setDragging] = useState(false);
   const dragStartRef = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -38,6 +39,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     setZoom(1);
     setOffsetX(0);
     setOffsetY(0);
+    setLocalError('');
     setNaturalSize(null);
 
     const img = new Image();
@@ -97,12 +99,16 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
   const handleApplyCrop = async () => {
     const img = imgRef.current;
     if (!img || !naturalSize) return;
+    setLocalError('');
 
     const canvas = document.createElement('canvas');
     canvas.width = targetWidth;
     canvas.height = targetHeight;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) {
+      setLocalError('Unable to initialize image cropper.');
+      return;
+    }
 
     // Cover-fit scale calculation matching the visual preview
     const imgAspect = naturalSize.w / naturalSize.h;
@@ -125,19 +131,21 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     const drawX = (targetWidth - drawW) / 2 + (offsetX / 100) * maxPanX;
     const drawY = (targetHeight - drawH) / 2 + (offsetY / 100) * maxPanY;
 
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, targetWidth, targetHeight);
+    ctx.clearRect(0, 0, targetWidth, targetHeight);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, drawX, drawY, drawW, drawH);
 
     const blob = await new Promise<Blob | null>(resolve =>
-      canvas.toBlob(resolve, 'image/jpeg', 0.9)
+      canvas.toBlob(resolve, 'image/webp', 0.88)
     );
-    if (!blob) return;
+    if (!blob || blob.size <= 0 || blob.type !== 'image/webp') {
+      setLocalError('Unable to encode cropped image as WebP. Please try a different browser.');
+      return;
+    }
 
     const cleanBase = fileName.replace(/\.[^/.]+$/, '') || (isAvatar ? 'avatar' : 'cover');
-    await onConfirm(blob, `${cleanBase}.jpg`);
+    await onConfirm(blob, `${cleanBase}.webp`);
   };
 
   // Compute preview CSS transform values matching canvas math
@@ -289,9 +297,9 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
             </div>
           )}
 
-          {error && (
+          {(error || localError) && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
-              {error}
+              {error || localError}
             </div>
           )}
 

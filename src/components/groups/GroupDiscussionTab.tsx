@@ -17,6 +17,7 @@ import {
   computeChatMessageType,
   createLocalPreviewUrl,
   isSafeImageUrl,
+  optimizeCloudinaryImageUrl,
   revokeLocalPreviewUrl,
   validateCloudinaryImageFile
 } from '../../utils/cloudinaryMedia';
@@ -322,8 +323,10 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
                           className="block rounded-xl overflow-hidden border border-black/10 cursor-pointer hover:opacity-95 transition-opacity"
                         >
                           <img
-                            src={safeImg}
+                            src={optimizeCloudinaryImageUrl(safeImg)}
                             alt="Team attachment"
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             onError={() =>
                               setBrokenImageIds(prev => ({ ...prev, [msg.id]: true }))

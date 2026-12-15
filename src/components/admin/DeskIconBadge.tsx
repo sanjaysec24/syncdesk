@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { DeskIconKey } from '../../types';
 import { isValidDeskImageUrl } from '../../services/deskService';
+import { optimizeCloudinaryImageUrl } from '../../utils/cloudinaryMedia';
 
 export const DESK_ICON_OPTIONS: Array<{
   key: DeskIconKey;
@@ -60,8 +61,10 @@ export const DeskIconBadge: React.FC<DeskIconBadgeProps> = ({
     >
       {canRenderImg ? (
         <img
-          src={trimmedAvatar}
+          src={optimizeCloudinaryImageUrl(trimmedAvatar)}
           alt={name}
+          loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
           className="w-full h-full object-cover"

@@ -22,6 +22,7 @@ import {
 import { collection, onSnapshot } from 'firebase/firestore';
 import { useApp } from '../context/AppContext';
 import { auth, db } from '../lib/firebase';
+import { optimizeCloudinaryImageUrl } from '../utils/cloudinaryMedia';
 import {
   AdminActor,
   DESK_CATEGORIES,
@@ -1311,8 +1312,10 @@ export const AdminDesksPage: React.FC = () => {
                         >
                           {member.user.avatar ? (
                             <img
-                              src={member.user.avatar}
+                              src={optimizeCloudinaryImageUrl(member.user.avatar)}
                               alt={memberName}
+                              loading="lazy"
+                              decoding="async"
                               className="w-10 h-10 rounded-xl object-cover border shrink-0"
                             />
                           ) : (

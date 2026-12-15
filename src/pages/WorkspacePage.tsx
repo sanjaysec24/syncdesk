@@ -31,6 +31,7 @@ import {
   computeChatMessageType,
   createLocalPreviewUrl,
   isSafeImageUrl,
+  optimizeCloudinaryImageUrl,
   revokeLocalPreviewUrl,
   validateCloudinaryImageFile
 } from '../utils/cloudinaryMedia';
@@ -1282,6 +1283,7 @@ export const WorkspacePage: React.FC = () => {
               src={currentDesk.coverImage}
               alt={`${currentDesk.name} banner`}
               heightClass="h-28 sm:h-36"
+              priority
               className="rounded-2xl border border-slate-200/80 shadow-2xs"
             />
           )}
@@ -1680,8 +1682,10 @@ export const WorkspacePage: React.FC = () => {
                                 className="block rounded-lg overflow-hidden border border-slate-200 cursor-pointer hover:opacity-95 transition-opacity"
                               >
                                 <img
-                                  src={safeImg}
+                                  src={optimizeCloudinaryImageUrl(safeImg)}
                                   alt="Desk chat attachment"
+                                  loading="lazy"
+                                  decoding="async"
                                   referrerPolicy="no-referrer"
                                   onError={() =>
                                     setBrokenChatImageIds(prev => ({ ...prev, [m.id]: true }))
@@ -2164,8 +2168,10 @@ export const WorkspacePage: React.FC = () => {
                           className="block rounded-lg overflow-hidden border border-slate-200 cursor-pointer"
                         >
                           <img
-                            src={safeImg}
+                            src={optimizeCloudinaryImageUrl(safeImg)}
                             alt="Desk chat attachment"
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             onError={() =>
                               setBrokenChatImageIds(prev => ({ ...prev, [m.id]: true }))

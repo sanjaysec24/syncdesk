@@ -2,9 +2,11 @@ import {
   ALLOWED_CLOUDINARY_IMAGE_MIME_TYPES,
   CLOUDINARY_IMAGE_ACCEPT,
   CLOUDINARY_MAX_IMAGE_BYTES,
+  convertImageToWebP,
   createLocalPreviewUrl,
   isCloudinaryMediaUrl,
   isSafeImageUrl,
+  optimizeCloudinaryImageUrl,
   revokeLocalPreviewUrl,
   sanitizeCloudinaryFolder,
   trackReplacedCloudinaryAsset,
@@ -15,9 +17,11 @@ export {
   ALLOWED_CLOUDINARY_IMAGE_MIME_TYPES,
   CLOUDINARY_IMAGE_ACCEPT,
   CLOUDINARY_MAX_IMAGE_BYTES,
+  convertImageToWebP,
   createLocalPreviewUrl,
   isCloudinaryMediaUrl,
   isSafeImageUrl,
+  optimizeCloudinaryImageUrl,
   revokeLocalPreviewUrl,
   sanitizeCloudinaryFolder,
   trackReplacedCloudinaryAsset,
@@ -65,6 +69,7 @@ export const cloudinaryService = {
 
   validateImageFile: validateCloudinaryImageFile,
   isSafeImageUrl,
+  optimizeImageUrl: optimizeCloudinaryImageUrl,
   createPreviewUrl: createLocalPreviewUrl,
   revokePreviewUrl: revokeLocalPreviewUrl,
 
@@ -97,12 +102,22 @@ export const cloudinaryService = {
       );
     }
 
+    // Convert PNG/JPG/JPEG uploads to WebP before sending to Cloudinary
+    const prepared = await convertImageToWebP(fileOrBlob, {
+      fileName: candidateName
+    });
+
+    const uploadPayload =
+      typeof File !== 'undefined'
+        ? new File([prepared.blob], prepared.fileName, { type: 'image/webp' })
+        : prepared.blob;
+
     const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`;
     const formData = new FormData();
-    if (fileOrBlob instanceof File) {
-      formData.append('file', fileOrBlob);
+    if (uploadPayload instanceof File) {
+      formData.append('file', uploadPayload);
     } else {
-      formData.append('file', fileOrBlob, candidateName);
+      formData.append('file', uploadPayload, prepared.fileName);
     }
     formData.append('upload_preset', uploadPreset);
 
