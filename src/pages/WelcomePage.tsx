@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, Shield } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { RoleCard } from '../components/welcome/RoleCard';
 import {
@@ -133,7 +133,7 @@ export const WelcomePage: React.FC = () => {
         </header>
 
         {/* Role Selection Section */}
-        <section className="space-y-6 max-w-4xl mx-auto py-6">
+        <section className="space-y-6 max-w-3xl mx-auto py-6">
           <div className="text-center space-y-2 mb-8">
             <h1 className="welcome-enter-heading text-3xl sm:text-4xl font-black text-[#14264B] tracking-tight">
               Welcome to Sync Desk
@@ -143,7 +143,7 @@ export const WelcomePage: React.FC = () => {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch justify-center max-w-2xl mx-auto">
             <div className="welcome-enter-card-1 h-full">
               <RoleCard
                 role="student"
@@ -162,15 +162,24 @@ export const WelcomePage: React.FC = () => {
                 disabled={navigatingRole !== null}
               />
             </div>
-            <div className="welcome-enter-card-3 h-full">
-              <RoleCard
-                role="admin"
-                title="Admin"
-                description="Create and manage desks, teams and timetables."
-                onClick={() => handleRoleSelect('admin')}
-                disabled={navigatingRole !== null}
-              />
-            </div>
+          </div>
+
+          {/* Admin Access Link */}
+          <div className="pt-4 text-center">
+            <button
+              type="button"
+              onClick={() => handleRoleSelect('admin')}
+              disabled={navigatingRole !== null}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-blue-50/80 hover:bg-blue-100/80 border border-blue-200/60 text-slate-700 text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer shadow-2xs hover:shadow-xs group"
+            >
+              <Shield className="w-4 h-4 text-[#2563EB] shrink-0" />
+              <span>
+                Are you an administrator?{' '}
+                <span className="text-[#2563EB] font-bold group-hover:underline">
+                  Access the Admin Panel →
+                </span>
+              </span>
+            </button>
           </div>
         </section>
 
