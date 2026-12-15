@@ -11,6 +11,8 @@ import { WorkspaceIntro } from '../components/common/WorkspaceIntro';
 import { CampusAnnouncementsStrip } from '../components/common/CampusAnnouncementsStrip';
 import { CoverBanner } from '../components/common/CoverBanner';
 import { DeskIconBadge } from '../components/admin/DeskIconBadge';
+import { FeaturedDeskRecommendationModal } from '../components/dashboard/FeaturedDeskRecommendationModal';
+import { selectFeaturedRecommendedDesks } from '../utils/featuredDeskRecommendations';
 import { resolveUserDisplayName } from '../utils/userDisplayName';
 import {
   AlertTriangle,
@@ -30,7 +32,13 @@ import {
 type PolicyFilter = 'all' | 'open' | 'approval' | 'restricted';
 
 export const StudentDashboardPage: React.FC = () => {
-  const { currentUser, updateUserProfile } = useApp();
+  const {
+    currentUser,
+    updateUserProfile,
+    canShowFeaturedDeskPopup,
+    markFeaturedDeskPopupShown,
+    dismissFeaturedDeskPopup
+  } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -63,6 +71,8 @@ export const StudentDashboardPage: React.FC = () => {
   const [actionFeedback, setActionFeedback] = useState('');
   const [actionError, setActionError] = useState('');
   const [selectedDesk, setSelectedDesk] = useState<GroupTeam | null>(null);
+  const [showFeaturedPopup, setShowFeaturedPopup] = useState(false);
+  const [featuredPopupError, setFeaturedPopupError] = useState('');
 
   useEffect(() => {
     if (!studentUid) return;
@@ -225,6 +235,147 @@ export const StudentDashboardPage: React.FC = () => {
 
     return () => window.clearTimeout(timerId);
   }, [location.hash, loadingDashboard]);
+
+  const recommendedFeaturedDesks = useMemo(() => {
+    if (loadingDashboard || loadError || !studentUid || myDesks.length > 0) {
+      return [];
+    }
+    return selectFeaturedRecommendedDesks({
+      desks: availableDesks,
+      uid: studentUid,
+      joinedDeskIds: activeSet,
+      pendingDeskIds: pendingSet,
+      rejectedDeskIds: rejectedSet,
+      deskJoinRestricted: currentUser.restrictions?.deskJoinRestricted === true,
+      maxCount: 2
+    });
+  }, [
+    loadingDashboard,
+    loadError,
+    studentUid,
+    myDesks.length,
+    availableDesks,
+    activeSet,
+    pendingSet,
+    rejectedSet,
+    currentUser.restrictions?.deskJoinRestricted
+  ]);
+
+  useEffect(() => {
+    if (loadingDashboard || loadError || !studentUid) return;
+    if (myDesks.length > 0) {
+      if (showFeaturedPopup) {
+        setShowFeaturedPopup(false);
+      }
+      return;
+    }
+    if (!showFeaturedPopup && recommendedFeaturedDesks.length > 0 && canShowFeaturedDeskPopup(studentUid)) {
+      setShowFeaturedPopup(true);
+    }
+  }, [
+    loadingDashboard,
+    loadError,
+    studentUid,
+    myDesks.length,
+    recommendedFeaturedDesks.length,
+    showFeaturedPopup,
+    canShowFeaturedDeskPopup
+  ]);
+
+  useEffect(() => {
+    if (showFeaturedPopup && studentUid) {
+      markFeaturedDeskPopupShown(studentUid);
+    }
+  }, [showFeaturedPopup, studentUid, markFeaturedDeskPopupShown]);
+
+  const handleDismissFeaturedPopup = useCallback(() => {
+    if (studentUid) {
+      dismissFeaturedDeskPopup(studentUid);
+    }
+    setFeaturedPopupError('');
+    setShowFeaturedPopup(false);
+  }, [studentUid, dismissFeaturedDeskPopup]);
+
+  const handleExploreFromFeaturedPopup = useCallback(() => {
+    if (studentUid) {
+      dismissFeaturedDeskPopup(studentUid);
+    }
+    setFeaturedPopupError('');
+    setShowFeaturedPopup(false);
+    window.setTimeout(() => {
+      scrollToAvailableDesks();
+    }, 60);
+  }, [studentUid, dismissFeaturedDeskPopup, scrollToAvailableDesks]);
+
+  const handleJoinFromFeaturedPopup = async (desk: GroupTeam) => {
+    if (!studentUid) {
+      setFeaturedPopupError('No active student session found. Please sign in again.');
+      return;
+    }
+    if (submittingDeskId) return;
+    if (activeSet.has(desk.id)) {
+      handleDismissFeaturedPopup();
+      return;
+    }
+    if (pendingSet.has(desk.id)) {
+      setFeaturedPopupError(`Your join request for ${desk.name} is already pending administrator approval.`);
+      return;
+    }
+    if (rejectedSet.has(desk.id)) {
+      setFeaturedPopupError(`Your join request for ${desk.name} was previously rejected.`);
+      return;
+    }
+
+    const policy = desk.joiningPolicy || 'open';
+    setFeaturedPopupError('');
+    setActionError('');
+    setActionFeedback('');
+    setSubmittingDeskId(desk.id);
+
+    try {
+      if (policy === 'approval') {
+        const outcome = await membershipService.submitDeskJoinRequest(desk.id, studentUid, 'student');
+        if (outcome === 'already_joined') {
+          const nextJoinedIds = Array.from(new Set([...myDesks.map(d => d.id), desk.id]));
+          await updateUserProfile({
+            deskJoined: true,
+            joinedDeskIds: nextJoinedIds,
+            pendingDeskRequestIds: Array.from(pendingSet).filter(id => id !== desk.id)
+          });
+          setActionFeedback(`You are already an active member of ${desk.name}.`);
+          handleDismissFeaturedPopup();
+        } else {
+          setUserPendingDeskIds(prev => (prev.includes(desk.id) ? prev : [...prev, desk.id]));
+          setActionFeedback(
+            outcome === 'already_requested'
+              ? `Your join request for ${desk.name} is already awaiting admin approval.`
+              : `Join request submitted for ${desk.name}. Awaiting admin approval.`
+          );
+        }
+      } else {
+        const outcome = await membershipService.joinOpenDesk(desk.id, studentUid, 'student');
+        const nextJoinedIds = Array.from(new Set([...myDesks.map(d => d.id), desk.id]));
+        const nextPendingIds = Array.from(pendingSet).filter(id => id !== desk.id);
+
+        await updateUserProfile({
+          deskJoined: true,
+          joinedDeskIds: nextJoinedIds,
+          pendingDeskRequestIds: nextPendingIds
+        });
+
+        setActionFeedback(
+          outcome === 'already_joined'
+            ? `You are already an active member of ${desk.name}.`
+            : `Successfully joined ${desk.name}! It is now available in My Desks.`
+        );
+        handleDismissFeaturedPopup();
+      }
+    } catch (err: any) {
+      setFeaturedPopupError(err?.message || 'Unable to process desk membership right now. Please try again.');
+    } finally {
+      setSubmittingDeskId(null);
+    }
+  };
 
   useEffect(() => {
     if (!selectedDesk) return;
@@ -906,6 +1057,19 @@ export const StudentDashboardPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Featured Desk Recommendation Popup */}
+      <FeaturedDeskRecommendationModal
+        isOpen={showFeaturedPopup}
+        desks={recommendedFeaturedDesks}
+        pendingDeskIds={pendingSet}
+        submittingDeskId={submittingDeskId}
+        errorMessage={featuredPopupError}
+        onClearError={() => setFeaturedPopupError('')}
+        onJoinDesk={handleJoinFromFeaturedPopup}
+        onExploreDesks={handleExploreFromFeaturedPopup}
+        onMaybeLater={handleDismissFeaturedPopup}
+      />
 
       {/* Footer */}
       <footer className="max-w-7xl w-full mx-auto text-center text-xs text-slate-500 py-6 mt-auto relative z-10">

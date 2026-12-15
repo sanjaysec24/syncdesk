@@ -12,6 +12,12 @@ import {
   sanitizeFullNameInput
 } from '../utils/userDisplayName';
 import { userDirectoryCache } from '../services/userDirectoryCache';
+import {
+  clearAllFeaturedPopupDismissedInSession,
+  clearFeaturedPopupDismissedInSession,
+  isFeaturedPopupDismissedInSession,
+  markFeaturedPopupDismissedInSession
+} from '../utils/featuredDeskRecommendations';
 
 interface UpdateProfileOptions {
   throwOnError?: boolean;
@@ -54,6 +60,9 @@ interface AppContextType {
   updateUserProfile: (updatedFields: Partial<User>, options?: UpdateProfileOptions) => Promise<void>;
   activeChannel: string;
   setActiveChannel: (channel: string) => void;
+  canShowFeaturedDeskPopup: (uid: string) => boolean;
+  markFeaturedDeskPopupShown: (uid: string) => void;
+  dismissFeaturedDeskPopup: (uid: string) => void;
 }
 
 const UNAUTHENTICATED_USER: User = {
@@ -78,6 +87,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [verifiedAdminTier, setVerifiedAdminTier] = useState<AdminTier | null>(null);
   const authFlowInProgressRef = useRef<boolean>(false);
+  const authEpochRef = useRef<number>(0);
+  const shownFeaturedPopupKeysRef = useRef<Set<string>>(new Set());
 
   // Genuine Firestore states
   const [users, setUsers] = useState<User[]>([]);
@@ -308,12 +319,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const canShowFeaturedDeskPopup = useCallback((uid: string): boolean => {
+    if (!uid) return false;
+    const key = `${uid}:${authEpochRef.current}`;
+    if (shownFeaturedPopupKeysRef.current.has(key)) return false;
+    if (isFeaturedPopupDismissedInSession(uid)) return false;
+    return true;
+  }, []);
+
+  const markFeaturedDeskPopupShown = useCallback((uid: string): void => {
+    if (!uid) return;
+    const key = `${uid}:${authEpochRef.current}`;
+    shownFeaturedPopupKeysRef.current.add(key);
+  }, []);
+
+  const dismissFeaturedDeskPopup = useCallback((uid: string): void => {
+    if (!uid) return;
+    const key = `${uid}:${authEpochRef.current}`;
+    shownFeaturedPopupKeysRef.current.add(key);
+    markFeaturedPopupDismissedInSession(uid);
+  }, []);
+
   const login = async (username: string, pass: string, role?: Role): Promise<User | null> => {
     setAuthProfileError(null);
     authFlowInProgressRef.current = true;
     try {
       const user = await authService.loginWithUsername(username, pass, role);
       if (user) {
+        authEpochRef.current += 1;
+        shownFeaturedPopupKeysRef.current.clear();
+        clearFeaturedPopupDismissedInSession(user.id);
         if (user.role === 'admin' && user.adminTier) {
           setVerifiedAdminTier(user.adminTier);
         } else {
@@ -341,6 +376,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         name: cleanName,
         role
       });
+      authEpochRef.current += 1;
+      shownFeaturedPopupKeysRef.current.clear();
+      clearFeaturedPopupDismissedInSession(newUser.id);
       userDirectoryCache.seedProfiles([newUser]);
       setCurrentUser(newUser);
       setIsAuthenticated(true);
@@ -360,6 +398,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
     await authService.logout();
+    authEpochRef.current += 1;
+    shownFeaturedPopupKeysRef.current.clear();
+    clearAllFeaturedPopupDismissedInSession();
     userDirectoryCache.clear();
     setAuthProfileError(null);
     setVerifiedAdminTier(null);
@@ -512,7 +553,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sendChatMessage,
         updateUserProfile,
         activeChannel,
-        setActiveChannel
+        setActiveChannel,
+        canShowFeaturedDeskPopup,
+        markFeaturedDeskPopupShown,
+        dismissFeaturedDeskPopup
       }}
     >
       {children}

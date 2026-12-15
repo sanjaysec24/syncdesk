@@ -4,15 +4,26 @@ import { useApp } from '../context/AppContext';
 import { RoleCard } from '../components/welcome/RoleCard';
 
 export const WelcomePage: React.FC = () => {
-  const { switchRole } = useApp();
+  const { switchRole, isAuthenticated, currentUser, logout } = useApp();
   const navigate = useNavigate();
   const isNavigatingRef = useRef(false);
   const [navigatingRole, setNavigatingRole] = useState<'admin' | 'student' | 'faculty' | null>(null);
 
-  const handleRoleSelect = (role: 'admin' | 'student' | 'faculty') => {
+  const handleRoleSelect = async (role: 'admin' | 'student' | 'faculty') => {
     if (isNavigatingRef.current) return;
     isNavigatingRef.current = true;
     setNavigatingRole(role);
+
+    // If an existing session is authenticated with a DIFFERENT role (e.g. Admin when Student was chosen),
+    // cleanly sign out first so the user starts with a clean slate in the selected portal.
+    if (isAuthenticated && currentUser?.role && currentUser.role !== role) {
+      try {
+        await logout();
+      } catch (err) {
+        console.warn('Sign out on role switch warning:', err);
+      }
+    }
+
     switchRole(role);
     if (role === 'admin') navigate('/login/admin');
     else if (role === 'student') navigate('/login/student');

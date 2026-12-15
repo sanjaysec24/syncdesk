@@ -124,11 +124,27 @@ const RequireSuperAdmin: React.FC<{ children: React.ReactNode }> = ({ children }
   );
 };
 
-const PublicAuthRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const PublicAuthRoute: React.FC<{ children: React.ReactNode; expectedRole?: Role }> = ({
+  children,
+  expectedRole
+}) => {
   const { currentUser, isAuthenticated, loadingAuth, authProfileError, verifiedAdminTier } = useApp();
 
   if (loadingAuth) return <AuthLoadingFallback />;
   if (isAuthenticated && auth.currentUser && !authProfileError && currentUser.id) {
+    if (expectedRole) {
+      if (currentUser.role === expectedRole) {
+        if (currentUser.role === 'admin' && verifiedAdminTier) {
+          return <Navigate to="/admin/dashboard" replace />;
+        }
+        const step = resolveOnboardingStep(currentUser, Boolean(auth.currentUser?.emailVerified));
+        return <Navigate to={getRouteForOnboardingStep(currentUser.role, step)} replace />;
+      }
+      // If user's authenticated role does not match expectedRole (e.g. Admin on /login/student),
+      // allow rendering children so they can log in as or view the intended role without being bounced back.
+      return <>{children}</>;
+    }
+
     if (currentUser.role === 'admin' && verifiedAdminTier) {
       return <Navigate to="/admin/dashboard" replace />;
     }
@@ -294,12 +310,12 @@ export default function App() {
           <Route path="/" element={<WelcomePage />} />
           <Route path="/welcome" element={<WelcomePage />} />
           <Route path="/login" element={<PublicAuthRoute><LoginPage /></PublicAuthRoute>} />
-          <Route path="/login/student" element={<PublicAuthRoute><StudentLoginPage /></PublicAuthRoute>} />
-          <Route path="/login/faculty" element={<PublicAuthRoute><FacultyLoginPage /></PublicAuthRoute>} />
+          <Route path="/login/student" element={<PublicAuthRoute expectedRole="student"><StudentLoginPage /></PublicAuthRoute>} />
+          <Route path="/login/faculty" element={<PublicAuthRoute expectedRole="faculty"><FacultyLoginPage /></PublicAuthRoute>} />
           <Route path="/login/admin" element={<AdminLoginPage />} />
           <Route path="/register" element={<PublicAuthRoute><RegisterPage /></PublicAuthRoute>} />
-          <Route path="/register/student" element={<PublicAuthRoute><StudentRegisterPage /></PublicAuthRoute>} />
-          <Route path="/register/faculty" element={<PublicAuthRoute><FacultyRegisterPage /></PublicAuthRoute>} />
+          <Route path="/register/student" element={<PublicAuthRoute expectedRole="student"><StudentRegisterPage /></PublicAuthRoute>} />
+          <Route path="/register/faculty" element={<PublicAuthRoute expectedRole="faculty"><FacultyRegisterPage /></PublicAuthRoute>} />
           <Route path="/verify-email" element={<RequireVerificationRoute />} />
           <Route
             path="/profile/complete"

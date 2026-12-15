@@ -8,12 +8,21 @@ interface RoleSelectionProps {
 }
 
 export const RoleSelection: React.FC<RoleSelectionProps> = ({ compact = false }) => {
-  const { switchRole } = useApp();
+  const { switchRole, isAuthenticated, currentUser, logout } = useApp();
   const navigate = useNavigate();
 
-  const handleRoleSelect = (role: 'admin' | 'student' | 'faculty') => {
+  const handleRoleSelect = async (role: 'admin' | 'student' | 'faculty') => {
+    if (isAuthenticated && currentUser?.role && currentUser.role !== role) {
+      try {
+        await logout();
+      } catch (err) {
+        console.warn('Sign out on role switch warning:', err);
+      }
+    }
     switchRole(role);
-    navigate(`/login`);
+    if (role === 'admin') navigate('/login/admin');
+    else if (role === 'student') navigate('/login/student');
+    else navigate('/login/faculty');
   };
 
   return (

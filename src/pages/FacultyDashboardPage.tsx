@@ -15,6 +15,8 @@ import { WorkspaceIntro } from '../components/common/WorkspaceIntro';
 import { CampusAnnouncementsStrip } from '../components/common/CampusAnnouncementsStrip';
 import { CoverBanner } from '../components/common/CoverBanner';
 import { DeskIconBadge } from '../components/admin/DeskIconBadge';
+import { FeaturedDeskRecommendationModal } from '../components/dashboard/FeaturedDeskRecommendationModal';
+import { selectFeaturedRecommendedDesks } from '../utils/featuredDeskRecommendations';
 import { resolveUserDisplayName } from '../utils/userDisplayName';
 import {
   AlertTriangle,
@@ -33,7 +35,13 @@ import {
 type PolicyFilter = 'all' | 'open' | 'approval' | 'restricted';
 
 export const FacultyDashboardPage: React.FC = () => {
-  const { currentUser, updateUserProfile } = useApp();
+  const {
+    currentUser,
+    updateUserProfile,
+    canShowFeaturedDeskPopup,
+    markFeaturedDeskPopupShown,
+    dismissFeaturedDeskPopup
+  } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -70,6 +78,8 @@ export const FacultyDashboardPage: React.FC = () => {
   const [actionError, setActionError] = useState('');
   const [actionFeedback, setActionFeedback] = useState('');
   const [subscriptionNonce, setSubscriptionNonce] = useState(0);
+  const [showFeaturedPopup, setShowFeaturedPopup] = useState(false);
+  const [featuredPopupError, setFeaturedPopupError] = useState('');
 
   const loadTimetableSummary = useCallback(async () => {
     if (!facultyUid) {
@@ -148,7 +158,7 @@ export const FacultyDashboardPage: React.FC = () => {
   const loadingDashboard = !desksLoaded || !membershipsLoaded;
 
   // Reconcile membership & request status per active official desk
-  const { myDesks, otherDesks, pendingSet, rejectedSet } = useMemo(() => {
+  const { myDesks, otherDesks, activeSet, pendingSet, rejectedSet } = useMemo(() => {
     const activeIds = new Set<string>(activeMembershipDeskIds);
     officialDesks.forEach(desk => {
       if (desk.leaderId === facultyUid || (Array.isArray(desk.members) && desk.members.includes(facultyUid))) {
@@ -186,6 +196,7 @@ export const FacultyDashboardPage: React.FC = () => {
     return {
       myDesks: joined,
       otherDesks: available,
+      activeSet: activeIds,
       pendingSet: pendingIds,
       rejectedSet: rejectedIds
     };
@@ -251,11 +262,157 @@ export const FacultyDashboardPage: React.FC = () => {
     }
   }, [location.hash]);
 
-  const scrollToOtherDesks = () => {
+  const scrollToOtherDesks = useCallback(() => {
     otherDesksSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     window.setTimeout(() => {
       searchInputRef.current?.focus();
     }, 350);
+  }, []);
+
+  const recommendedFeaturedDesks = useMemo(() => {
+    if (loadingDashboard || syncError || !facultyUid || myDesks.length > 0) {
+      return [];
+    }
+    const enrichedDesks = otherDesks.map(desk => ({
+      ...desk,
+      membersCount: getDeskMemberCount(desk)
+    }));
+    return selectFeaturedRecommendedDesks({
+      desks: enrichedDesks,
+      uid: facultyUid,
+      joinedDeskIds: activeSet,
+      pendingDeskIds: pendingSet,
+      rejectedDeskIds: rejectedSet,
+      deskJoinRestricted: currentUser.restrictions?.deskJoinRestricted === true,
+      maxCount: 2
+    });
+  }, [
+    loadingDashboard,
+    syncError,
+    facultyUid,
+    myDesks.length,
+    otherDesks,
+    activeSet,
+    pendingSet,
+    rejectedSet,
+    memberCountsByDeskId,
+    currentUser.restrictions?.deskJoinRestricted
+  ]);
+
+  useEffect(() => {
+    if (loadingDashboard || syncError || !facultyUid) return;
+    if (myDesks.length > 0) {
+      if (showFeaturedPopup) {
+        setShowFeaturedPopup(false);
+      }
+      return;
+    }
+    if (!showFeaturedPopup && recommendedFeaturedDesks.length > 0 && canShowFeaturedDeskPopup(facultyUid)) {
+      setShowFeaturedPopup(true);
+    }
+  }, [
+    loadingDashboard,
+    syncError,
+    facultyUid,
+    myDesks.length,
+    recommendedFeaturedDesks.length,
+    showFeaturedPopup,
+    canShowFeaturedDeskPopup
+  ]);
+
+  useEffect(() => {
+    if (showFeaturedPopup && facultyUid) {
+      markFeaturedDeskPopupShown(facultyUid);
+    }
+  }, [showFeaturedPopup, facultyUid, markFeaturedDeskPopupShown]);
+
+  const handleDismissFeaturedPopup = useCallback(() => {
+    if (facultyUid) {
+      dismissFeaturedDeskPopup(facultyUid);
+    }
+    setFeaturedPopupError('');
+    setShowFeaturedPopup(false);
+  }, [facultyUid, dismissFeaturedDeskPopup]);
+
+  const handleExploreFromFeaturedPopup = useCallback(() => {
+    if (facultyUid) {
+      dismissFeaturedDeskPopup(facultyUid);
+    }
+    setFeaturedPopupError('');
+    setShowFeaturedPopup(false);
+    window.setTimeout(() => {
+      scrollToOtherDesks();
+    }, 60);
+  }, [facultyUid, dismissFeaturedDeskPopup, scrollToOtherDesks]);
+
+  const handleJoinFromFeaturedPopup = async (desk: GroupTeam) => {
+    if (!facultyUid) {
+      setFeaturedPopupError('No active faculty session found. Please sign in again.');
+      return;
+    }
+    if (submittingDeskId) return;
+    if (activeSet.has(desk.id)) {
+      handleDismissFeaturedPopup();
+      return;
+    }
+    if (pendingSet.has(desk.id)) {
+      setFeaturedPopupError(`Your join request for ${desk.name} is already pending administrator approval.`);
+      return;
+    }
+    if (rejectedSet.has(desk.id)) {
+      setFeaturedPopupError(`Your join request for ${desk.name} was previously rejected.`);
+      return;
+    }
+
+    const policy = desk.joiningPolicy || 'open';
+    setFeaturedPopupError('');
+    setActionError('');
+    setActionFeedback('');
+    setSubmittingDeskId(desk.id);
+
+    try {
+      if (policy === 'approval') {
+        const outcome = await membershipService.submitDeskJoinRequest(desk.id, facultyUid, 'faculty');
+        if (outcome === 'already_joined') {
+          const nextJoinedIds = Array.from(new Set([...myDesks.map(d => d.id), desk.id]));
+          await updateUserProfile({
+            deskJoined: true,
+            joinedDeskIds: nextJoinedIds,
+            pendingDeskRequestIds: Array.from(pendingSet).filter(id => id !== desk.id)
+          });
+          setActionFeedback(`You are already an active member of ${desk.name}.`);
+          handleDismissFeaturedPopup();
+        } else {
+          setUserPendingDeskIds(prev => (prev.includes(desk.id) ? prev : [...prev, desk.id]));
+          setActionFeedback(
+            outcome === 'already_requested'
+              ? `Your join request for ${desk.name} is already pending administrator approval.`
+              : `Join request sent for ${desk.name}. Status is now Pending approval.`
+          );
+        }
+      } else {
+        const outcome = await membershipService.joinOpenDesk(desk.id, facultyUid, 'faculty');
+        const nextJoinedIds = Array.from(new Set([...myDesks.map(d => d.id), desk.id]));
+        const nextPendingIds = Array.from(pendingSet).filter(id => id !== desk.id);
+
+        await updateUserProfile({
+          deskJoined: true,
+          joinedDeskIds: nextJoinedIds,
+          pendingDeskRequestIds: nextPendingIds
+        });
+
+        setActionFeedback(
+          outcome === 'already_joined'
+            ? `You are already an active member of ${desk.name}.`
+            : `Joined ${desk.name}. It is now available in My Desks.`
+        );
+        handleDismissFeaturedPopup();
+      }
+    } catch (err: any) {
+      setFeaturedPopupError(err?.message || 'Unable to process desk membership right now. Please try again.');
+    } finally {
+      setSubmittingDeskId(null);
+    }
   };
 
   const handleJoinOpenDesk = async (desk: GroupTeam) => {
@@ -781,6 +938,19 @@ export const FacultyDashboardPage: React.FC = () => {
           )}
         </section>
       </main>
+
+      {/* Featured Desk Recommendation Popup */}
+      <FeaturedDeskRecommendationModal
+        isOpen={showFeaturedPopup}
+        desks={recommendedFeaturedDesks}
+        pendingDeskIds={pendingSet}
+        submittingDeskId={submittingDeskId}
+        errorMessage={featuredPopupError}
+        onClearError={() => setFeaturedPopupError('')}
+        onJoinDesk={handleJoinFromFeaturedPopup}
+        onExploreDesks={handleExploreFromFeaturedPopup}
+        onMaybeLater={handleDismissFeaturedPopup}
+      />
 
       <footer className="max-w-7xl w-full mx-auto text-center text-xs text-slate-500 py-6 mt-auto relative z-10">
         Saveetha Engineering College · AICTE Idea Lab · Sync Desk
