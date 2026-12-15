@@ -73,7 +73,7 @@ export const WelcomePage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#FFFFFF] flex flex-col justify-between p-4 sm:p-6 lg:p-8 relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif]">
+    <div className="min-h-screen md:h-screen md:max-h-screen bg-[#FFFFFF] flex flex-col justify-between p-3 sm:p-5 lg:px-8 lg:py-4 relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif]">
       {/* Pure Bliss Decorative Floating Bubbles & Subtle Ambient Glow */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none z-0" aria-hidden="true">
         {/* Top-left large partially cropped pastel blue & periwinkle bubble */}
@@ -101,92 +101,81 @@ export const WelcomePage: React.FC = () => {
         <div className="hidden md:block absolute bottom-[18%] right-[19%] w-[104px] h-[104px] rounded-full bg-[radial-gradient(circle_at_32%_30%,rgba(255,255,255,0.96)_0%,rgba(220,235,255,0.68)_52%,rgba(233,223,255,0.38)_82%,transparent_100%)] shadow-[inset_0_0_18px_rgba(255,255,255,0.95)] blur-[2px]" />
       </div>
 
-      {/* Outer Container */}
-      <div className="max-w-[1120px] w-full mx-auto space-y-6 my-auto relative z-10">
-        
-        {/* Official Three-Logo Institutional Header */}
-        <header className="flex flex-wrap items-center justify-center gap-4 sm:gap-10 py-4 px-2 sm:px-6 mx-auto max-w-3xl">
-          <img
-            src="/sec.webp"
-            alt="Saveetha Engineering College"
-            width={2406}
-            height={551}
-            decoding="async"
-            className="h-6 sm:h-11 w-auto object-contain shrink-0"
-          />
-          <img
-            src="/sd.webp"
-            alt="Sync Desk"
-            width={1578}
-            height={344}
-            decoding="async"
-            className="h-6 sm:h-11 w-auto object-contain shrink-0"
-          />
-          <img
-            src="/il.webp"
-            alt="AICTE Idea Lab"
-            width={821}
-            height={1277}
-            decoding="async"
-            className="h-9 sm:h-14 w-auto object-contain shrink-0"
-          />
-        </header>
+      {/* Official Three-Logo Institutional Header */}
+      <header className="flex items-center justify-center gap-4 sm:gap-8 md:gap-10 py-1.5 sm:py-2 px-2 mx-auto shrink-0 z-10">
+        <img
+          src="/sec.webp"
+          alt="Saveetha Engineering College"
+          width={2406}
+          height={551}
+          decoding="async"
+          className="h-6 sm:h-9 md:h-10 w-auto object-contain shrink-0"
+        />
+        <img
+          src="/sd.webp"
+          alt="Sync Desk"
+          width={1578}
+          height={344}
+          decoding="async"
+          className="h-6 sm:h-9 md:h-10 w-auto object-contain shrink-0"
+        />
+        <img
+          src="/il.webp"
+          alt="AICTE Idea Lab"
+          width={821}
+          height={1277}
+          decoding="async"
+          className="h-8 sm:h-11 md:h-12 w-auto object-contain shrink-0"
+        />
+      </header>
 
-        {/* Role Selection Section */}
-        <section className="space-y-6 max-w-3xl mx-auto py-6">
-          <div className="text-center space-y-2 mb-8">
-            <h1 className="welcome-enter-heading text-3xl sm:text-4xl font-black text-[#14264B] tracking-tight">
-              Welcome to Sync Desk
-            </h1>
-            <p className="welcome-enter-subtitle text-sm sm:text-base text-slate-500 font-medium">
-              Choose how you&apos;re joining to get started
-            </p>
-          </div>
+      {/* Center Section: Welcome Title & Role Illustrations */}
+      <main className="w-full max-w-5xl mx-auto flex flex-col items-center justify-center my-auto py-2 sm:py-3 relative z-10 shrink-0">
+        {/* Welcome Heading & Subtitle */}
+        <div className="text-center space-y-1 mb-3 sm:mb-4 md:mb-5">
+          <h1 className="welcome-enter-heading text-2xl sm:text-3xl md:text-4xl font-black text-[#14264B] tracking-tight">
+            Welcome to Sync Desk
+          </h1>
+          <p className="welcome-enter-subtitle text-xs sm:text-sm md:text-base text-slate-500 font-medium">
+            Choose how you&apos;re joining to get started
+          </p>
+        </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch justify-center max-w-2xl mx-auto">
-            <div className="welcome-enter-card-1 h-full">
-              <RoleCard
-                role="student"
-                title="Student"
-                description="Join a desk and submit your timetable."
-                onClick={() => handleRoleSelect('student')}
-                disabled={navigatingRole !== null}
-              />
-            </div>
-            <div className="welcome-enter-card-2 h-full">
-              <RoleCard
-                role="faculty"
-                title="Faculty"
-                description="Join a desk and submit your timetable."
-                onClick={() => handleRoleSelect('faculty')}
-                disabled={navigatingRole !== null}
-              />
-            </div>
-          </div>
+        {/* Student & Faculty Floating Illustrations - Side-by-side, large, clean floating artwork */}
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-6 md:gap-8 lg:gap-10 w-full px-2 sm:px-4">
+          <RoleCard
+            role="student"
+            onClick={() => handleRoleSelect('student')}
+            disabled={navigatingRole !== null}
+          />
+          <RoleCard
+            role="faculty"
+            onClick={() => handleRoleSelect('faculty')}
+            disabled={navigatingRole !== null}
+          />
+        </div>
 
-          {/* Admin Access Link */}
-          <div className="pt-4 text-center">
-            <button
-              type="button"
-              onClick={() => handleRoleSelect('admin')}
-              disabled={navigatingRole !== null}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-blue-50/80 hover:bg-blue-100/80 border border-blue-200/60 text-slate-700 text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer shadow-2xs hover:shadow-xs group"
-            >
-              <Shield className="w-4 h-4 text-[#2563EB] shrink-0" />
-              <span>
-                Are you an administrator?{' '}
-                <span className="text-[#2563EB] font-bold group-hover:underline">
-                  Access the Admin Panel →
-                </span>
+        {/* Admin Access Link */}
+        <div className="mt-3 sm:mt-4 md:mt-5 text-center">
+          <button
+            type="button"
+            onClick={() => handleRoleSelect('admin')}
+            disabled={navigatingRole !== null}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-2xl bg-blue-50/80 hover:bg-blue-100/80 border border-blue-200/60 text-slate-700 text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer shadow-2xs hover:shadow-xs group"
+          >
+            <Shield className="w-4 h-4 text-[#2563EB] shrink-0" />
+            <span>
+              Are you an administrator?{' '}
+              <span className="text-[#2563EB] font-bold group-hover:underline">
+                Access the Admin Panel →
               </span>
-            </button>
-          </div>
-        </section>
+            </span>
+          </button>
+        </div>
+      </main>
 
-      </div>
-
-      {/* Android APK Download Badge */}
-      <div className="max-w-[1120px] w-full mx-auto flex flex-col items-center justify-center gap-2.5 pt-4 pb-1 relative z-10">
+      {/* Bottom Area: Android APK Download Badge & Institutional Footer */}
+      <div className="w-full max-w-4xl mx-auto flex flex-col items-center justify-center gap-1.5 pt-1 pb-1 shrink-0 relative z-10">
         {hasValidApkUrl ? (
           <a
             href={apkUrl}
@@ -195,11 +184,11 @@ export const WelcomePage: React.FC = () => {
             onClick={handleAndroidDownload}
             aria-busy={checkingApk}
             aria-label="Download Sync Desk for Android APK"
-            className="group inline-flex items-center gap-2.5 sm:gap-3 rounded-full bg-[#090D16] hover:bg-[#111827] text-white px-5 py-2.5 sm:px-6 sm:py-3 border border-slate-800/90 hover:border-[#2563EB]/55 shadow-[0_10px_28px_-6px_rgba(37,99,235,0.38),0_4px_12px_-4px_rgba(15,23,42,0.28)] hover:shadow-[0_14px_34px_-6px_rgba(37,99,235,0.52)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
+            className="group inline-flex items-center gap-2.5 sm:gap-3 rounded-full bg-[#090D16] hover:bg-[#111827] text-white px-5 py-2 sm:px-6 sm:py-2.5 border border-slate-800/90 hover:border-[#2563EB]/55 shadow-[0_10px_28px_-6px_rgba(37,99,235,0.38),0_4px_12px_-4px_rgba(15,23,42,0.28)] hover:shadow-[0_14px_34px_-6px_rgba(37,99,235,0.52)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
           >
             <svg
               viewBox="0 0 24 24"
-              className="w-6 h-6 sm:w-7 sm:h-7 text-white shrink-0 transition-transform duration-200 group-hover:scale-105"
+              className="w-5 h-5 sm:w-6 sm:h-6 text-white shrink-0 transition-transform duration-200 group-hover:scale-105"
               fill="currentColor"
               aria-hidden="true"
             >
@@ -209,7 +198,7 @@ export const WelcomePage: React.FC = () => {
               <span className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-300">
                 DOWNLOAD FOR
               </span>
-              <span className="text-sm sm:text-[15px] font-extrabold uppercase tracking-[0.06em] text-white mt-0.5">
+              <span className="text-xs sm:text-sm font-extrabold uppercase tracking-[0.06em] text-white mt-0.5">
                 ANDROID
               </span>
             </span>
@@ -219,11 +208,11 @@ export const WelcomePage: React.FC = () => {
             type="button"
             onClick={handleAndroidDownload}
             aria-label="Download Sync Desk for Android APK"
-            className="group inline-flex items-center gap-2.5 sm:gap-3 rounded-full bg-[#090D16] hover:bg-[#111827] text-white px-5 py-2.5 sm:px-6 sm:py-3 border border-slate-800/90 hover:border-[#2563EB]/55 shadow-[0_10px_28px_-6px_rgba(37,99,235,0.38),0_4px_12px_-4px_rgba(15,23,42,0.28)] hover:shadow-[0_14px_34px_-6px_rgba(37,99,235,0.52)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
+            className="group inline-flex items-center gap-2.5 sm:gap-3 rounded-full bg-[#090D16] hover:bg-[#111827] text-white px-5 py-2 sm:px-6 sm:py-2.5 border border-slate-800/90 hover:border-[#2563EB]/55 shadow-[0_10px_28px_-6px_rgba(37,99,235,0.38),0_4px_12px_-4px_rgba(15,23,42,0.28)] hover:shadow-[0_14px_34px_-6px_rgba(37,99,235,0.52)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
           >
             <svg
               viewBox="0 0 24 24"
-              className="w-6 h-6 sm:w-7 sm:h-7 text-white shrink-0 transition-transform duration-200 group-hover:scale-105"
+              className="w-5 h-5 sm:w-6 sm:h-6 text-white shrink-0 transition-transform duration-200 group-hover:scale-105"
               fill="currentColor"
               aria-hidden="true"
             >
@@ -233,7 +222,7 @@ export const WelcomePage: React.FC = () => {
               <span className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-300">
                 DOWNLOAD FOR
               </span>
-              <span className="text-sm sm:text-[15px] font-extrabold uppercase tracking-[0.06em] text-white mt-0.5">
+              <span className="text-xs sm:text-sm font-extrabold uppercase tracking-[0.06em] text-white mt-0.5">
                 ANDROID
               </span>
             </span>
@@ -244,18 +233,18 @@ export const WelcomePage: React.FC = () => {
           <div
             role="alert"
             aria-live="assertive"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 px-3 py-1.5 text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 px-3 py-1 text-xs font-semibold"
           >
             <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>{apkError}</span>
           </div>
         )}
-      </div>
 
-      {/* Footer */}
-      <footer className="max-w-[1120px] w-full mx-auto text-center text-[11px] sm:text-xs text-slate-500 py-4 relative z-10">
-        Saveetha Engineering College • AICTE Idea Lab • Sync Desk Platform
-      </footer>
+        <footer className="text-center text-[10px] sm:text-xs text-slate-500 pt-1 pb-1">
+          Saveetha Engineering College • AICTE Idea Lab • Sync Desk Platform
+        </footer>
+      </div>
     </div>
   );
+
 };
