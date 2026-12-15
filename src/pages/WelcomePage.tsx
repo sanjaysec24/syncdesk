@@ -1,13 +1,32 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AlertCircle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { RoleCard } from '../components/welcome/RoleCard';
+import {
+  getSyncDeskAndroidApkUrl,
+  isValidApkDownloadUrl,
+  SYNC_DESK_ANDROID_APK_FILENAME,
+  triggerAndroidApkDownload,
+  verifyApkAvailability
+} from '../config/androidApp';
 
 export const WelcomePage: React.FC = () => {
   const { switchRole, isAuthenticated, currentUser, logout } = useApp();
   const navigate = useNavigate();
   const isNavigatingRef = useRef(false);
   const [navigatingRole, setNavigatingRole] = useState<'admin' | 'student' | 'faculty' | null>(null);
+  const [checkingApk, setCheckingApk] = useState(false);
+  const [apkError, setApkError] = useState<string | null>(null);
+
+  const apkUrl = getSyncDeskAndroidApkUrl();
+  const hasValidApkUrl = isValidApkDownloadUrl(apkUrl);
+
+  useEffect(() => {
+    if (!apkError) return;
+    const timer = window.setTimeout(() => setApkError(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [apkError]);
 
   const handleRoleSelect = async (role: 'admin' | 'student' | 'faculty') => {
     if (isNavigatingRef.current) return;
@@ -28,6 +47,29 @@ export const WelcomePage: React.FC = () => {
     if (role === 'admin') navigate('/login/admin');
     else if (role === 'student') navigate('/login/student');
     else navigate('/login/faculty');
+  };
+
+  const handleAndroidDownload = async (e: React.MouseEvent<HTMLElement>) => {
+    e.preventDefault();
+    if (checkingApk) return;
+
+    setApkError(null);
+    setCheckingApk(true);
+
+    try {
+      const availability = await verifyApkAvailability(apkUrl);
+      if (!availability.available) {
+        setApkError(availability.message);
+        return;
+      }
+
+      const result = triggerAndroidApkDownload(availability.url);
+      if (!result.started) {
+        setApkError('Unable to download Sync Desk APK. Please try again.');
+      }
+    } finally {
+      setCheckingApk(false);
+    }
   };
 
   return (
@@ -125,11 +167,77 @@ export const WelcomePage: React.FC = () => {
 
       </div>
 
+      {/* Android APK Download Badge */}
+      <div className="max-w-[1120px] w-full mx-auto flex flex-col items-center justify-center gap-2.5 pt-4 pb-1 relative z-10">
+        {hasValidApkUrl ? (
+          <a
+            href={apkUrl}
+            download={SYNC_DESK_ANDROID_APK_FILENAME}
+            rel="noopener noreferrer"
+            onClick={handleAndroidDownload}
+            aria-busy={checkingApk}
+            aria-label="Download Sync Desk for Android APK"
+            className="group inline-flex items-center gap-2.5 sm:gap-3 rounded-full bg-[#090D16] hover:bg-[#111827] text-white px-5 py-2.5 sm:px-6 sm:py-3 border border-slate-800/90 hover:border-[#2563EB]/55 shadow-[0_10px_28px_-6px_rgba(37,99,235,0.38),0_4px_12px_-4px_rgba(15,23,42,0.28)] hover:shadow-[0_14px_34px_-6px_rgba(37,99,235,0.52)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="w-6 h-6 sm:w-7 sm:h-7 text-white shrink-0 transition-transform duration-200 group-hover:scale-105"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path d="M17.523 15.3414C17.0434 15.3414 16.6524 14.9504 16.6524 14.4708C16.6524 13.9912 17.0434 13.6002 17.523 13.6002C18.0026 13.6002 18.3936 13.9912 18.3936 14.4708C18.3936 14.9504 18.0026 15.3414 17.523 15.3414ZM6.477 15.3414C5.9974 15.3414 5.6064 14.9504 5.6064 14.4708C5.6064 13.9912 5.9974 13.6002 6.477 13.6002C6.9566 13.6002 7.3476 13.9912 7.3476 14.4708C7.3476 14.9504 6.9566 15.3414 6.477 15.3414ZM17.856 10.2282L19.634 7.1482C19.749 6.9492 19.681 6.6942 19.482 6.5792C19.283 6.4642 19.028 6.5322 18.913 6.7312L17.107 9.8592C15.605 9.1742 13.868 8.7842 12 8.7842C10.132 8.7842 8.395 9.1742 6.893 9.8592L5.087 6.7312C4.972 6.5322 4.717 6.4642 4.518 6.5792C4.319 6.6942 4.251 6.9492 4.366 7.1482L6.144 10.2282C3.095 11.8832 1.044 14.9852 1 18.6002H23C22.956 14.9852 20.905 11.8832 17.856 10.2282Z" />
+            </svg>
+            <span className="flex flex-col items-start text-left leading-none">
+              <span className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-300">
+                DOWNLOAD FOR
+              </span>
+              <span className="text-sm sm:text-[15px] font-extrabold uppercase tracking-[0.06em] text-white mt-0.5">
+                ANDROID
+              </span>
+            </span>
+          </a>
+        ) : (
+          <button
+            type="button"
+            onClick={handleAndroidDownload}
+            aria-label="Download Sync Desk for Android APK"
+            className="group inline-flex items-center gap-2.5 sm:gap-3 rounded-full bg-[#090D16] hover:bg-[#111827] text-white px-5 py-2.5 sm:px-6 sm:py-3 border border-slate-800/90 hover:border-[#2563EB]/55 shadow-[0_10px_28px_-6px_rgba(37,99,235,0.38),0_4px_12px_-4px_rgba(15,23,42,0.28)] hover:shadow-[0_14px_34px_-6px_rgba(37,99,235,0.52)] hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="w-6 h-6 sm:w-7 sm:h-7 text-white shrink-0 transition-transform duration-200 group-hover:scale-105"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <path d="M17.523 15.3414C17.0434 15.3414 16.6524 14.9504 16.6524 14.4708C16.6524 13.9912 17.0434 13.6002 17.523 13.6002C18.0026 13.6002 18.3936 13.9912 18.3936 14.4708C18.3936 14.9504 18.0026 15.3414 17.523 15.3414ZM6.477 15.3414C5.9974 15.3414 5.6064 14.9504 5.6064 14.4708C5.6064 13.9912 5.9974 13.6002 6.477 13.6002C6.9566 13.6002 7.3476 13.9912 7.3476 14.4708C7.3476 14.9504 6.9566 15.3414 6.477 15.3414ZM17.856 10.2282L19.634 7.1482C19.749 6.9492 19.681 6.6942 19.482 6.5792C19.283 6.4642 19.028 6.5322 18.913 6.7312L17.107 9.8592C15.605 9.1742 13.868 8.7842 12 8.7842C10.132 8.7842 8.395 9.1742 6.893 9.8592L5.087 6.7312C4.972 6.5322 4.717 6.4642 4.518 6.5792C4.319 6.6942 4.251 6.9492 4.366 7.1482L6.144 10.2282C3.095 11.8832 1.044 14.9852 1 18.6002H23C22.956 14.9852 20.905 11.8832 17.856 10.2282Z" />
+            </svg>
+            <span className="flex flex-col items-start text-left leading-none">
+              <span className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-300">
+                DOWNLOAD FOR
+              </span>
+              <span className="text-sm sm:text-[15px] font-extrabold uppercase tracking-[0.06em] text-white mt-0.5">
+                ANDROID
+              </span>
+            </span>
+          </button>
+        )}
+
+        {apkError && (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 px-3 py-1.5 text-xs font-semibold"
+          >
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{apkError}</span>
+          </div>
+        )}
+      </div>
+
       {/* Footer */}
-      <footer className="max-w-[1120px] w-full mx-auto text-center text-[11px] sm:text-xs text-slate-500 py-4 mt-auto relative z-10">
+      <footer className="max-w-[1120px] w-full mx-auto text-center text-[11px] sm:text-xs text-slate-500 py-4 relative z-10">
         Saveetha Engineering College • AICTE Idea Lab • Sync Desk Platform
       </footer>
     </div>
   );
 };
-
