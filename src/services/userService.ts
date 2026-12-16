@@ -15,6 +15,7 @@ import { db, auth } from '../lib/firebase';
 import { User } from '../types';
 import { buildUserGovernanceUpdate, UserRestrictionsInput } from '../utils/adminGovernance';
 import { isValidFullNameInput, sanitizeFullNameInput } from '../utils/userDisplayName';
+import { normalizeUserGender } from '../utils/userGender';
 
 const stripUndefined = <T extends Record<string, any>>(obj: T): Partial<T> => {
   const cleaned: Record<string, any> = {};
@@ -137,6 +138,14 @@ export const userService = {
       sanitized.name = explicitFullName;
     }
 
+    if ('gender' in sanitized) {
+      const normalizedGender = normalizeUserGender(sanitized.gender);
+      if (!normalizedGender) {
+        throw new Error('Please select Male or Female for gender.');
+      }
+      sanitized.gender = normalizedGender;
+    }
+
     const payload = stripUndefined({
       ...sanitized,
       updatedAt: new Date().toISOString()
@@ -164,9 +173,13 @@ export const userService = {
       syncedNameFields.name = candidateName;
     }
 
+    const { gender: rawGender, ...restFields } = fields;
+    const normalizedGender = rawGender !== undefined ? normalizeUserGender(rawGender) : null;
+
     const cleanFields = stripUndefined({
-      ...fields,
+      ...restFields,
       ...syncedNameFields,
+      ...(normalizedGender ? { gender: normalizedGender } : {}),
       ...(preserveCompleted ? {} : { profileCompleted: fields.profileCompleted ?? true }),
       updatedAt: new Date().toISOString()
     });

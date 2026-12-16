@@ -18,6 +18,7 @@ import { DeskIconBadge } from '../components/admin/DeskIconBadge';
 import { FeaturedDeskRecommendationModal } from '../components/dashboard/FeaturedDeskRecommendationModal';
 import { selectFeaturedRecommendedDesks } from '../utils/featuredDeskRecommendations';
 import { resolveUserDisplayName } from '../utils/userDisplayName';
+import { isValidUserGender } from '../utils/userGender';
 import {
   AlertTriangle,
   ArrowRight,
@@ -300,7 +301,7 @@ export const FacultyDashboardPage: React.FC = () => {
   ]);
 
   useEffect(() => {
-    if (loadingDashboard || syncError || !facultyUid) return;
+    if (loadingDashboard || syncError || !facultyUid || !isValidUserGender(currentUser.gender)) return;
     if (myDesks.length > 0) {
       if (showFeaturedPopup) {
         setShowFeaturedPopup(false);
@@ -314,6 +315,7 @@ export const FacultyDashboardPage: React.FC = () => {
     loadingDashboard,
     syncError,
     facultyUid,
+    currentUser.gender,
     myDesks.length,
     recommendedFeaturedDesks.length,
     showFeaturedPopup,

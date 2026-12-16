@@ -12,6 +12,7 @@ import { auth } from './lib/firebase';
 import { resolveFacultyOnboardingStep, getRouteForFacultyStep } from './services';
 import { resolveOnboardingStep, getRouteForOnboardingStep } from './utils/onboardingProgress';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { MandatoryGenderModal } from './components/common/MandatoryGenderModal';
 
 import { WelcomePage } from './pages/WelcomePage';
 import { LoginPage } from './pages/LoginPage';
@@ -397,6 +398,7 @@ export default function App() {
           <Route path="/activity" element={<RequireRole allowedRoles={['student', 'faculty']}><ActivityLogsPage /></RequireRole>} />
           <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          <MandatoryGenderModal />
         </NavigationHistoryProvider>
       </Router>
     </AppProvider>

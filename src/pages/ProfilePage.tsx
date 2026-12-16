@@ -42,10 +42,11 @@ import {
   userService
 } from '../services';
 import { isValidExternalProfileUrl } from '../services/userService';
-import { GroupTeam, User, UserPrivacySettings } from '../types';
+import { GroupTeam, User, UserGender, UserPrivacySettings } from '../types';
 import { Header } from '../components/common/Header';
 import { BottomNav } from '../components/common/BottomNav';
 import { BackButton } from '../components/common/BackButton';
+import { GenderSelectorField } from '../components/common/GenderSelectorField';
 import { UserAvatar, hasCustomAvatarUrl } from '../components/common/UserAvatar';
 import { ImageCropModal } from '../components/profile/ImageCropModal';
 import { ResumePreviewModal } from '../components/profile/ResumePreviewModal';
@@ -56,6 +57,7 @@ import {
   resolveUserDisplayName,
   sanitizeFullNameInput
 } from '../utils/userDisplayName';
+import { formatUserGenderLabel, normalizeUserGender } from '../utils/userGender';
 
 interface ProfilePageProps {
   expectedRole: 'student' | 'faculty';
@@ -117,6 +119,7 @@ interface ProfileDraft {
   year: string;
   designation: string;
   residentialStatus: string;
+  gender: UserGender | '';
   phone: string;
   whatsappNumber: string;
   linkedinUrl: string;
@@ -133,6 +136,7 @@ const buildDraftFromUser = (user: User): ProfileDraft => ({
   year: user.year || '3rd Year',
   designation: user.designation || 'Assistant Professor',
   residentialStatus: user.residentialStatus || '',
+  gender: normalizeUserGender(user.gender) || '',
   phone: user.phone || '',
   whatsappNumber: user.whatsappNumber ?? user.phone ?? '',
   linkedinUrl: user.linkedinUrl || '',
@@ -419,6 +423,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
         name: cleanName,
         department: draft.department.trim(),
         residentialStatus: draft.residentialStatus.trim(),
+        ...(draft.gender ? { gender: draft.gender } : {}),
         ...(isFaculty
           ? { designation: draft.designation.trim() }
           : { year: draft.year.trim() }),
@@ -1142,6 +1147,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
                     </select>
                   </div>
 
+                  <GenderSelectorField
+                    idPrefix="profile-gender"
+                    size="compact"
+                    required={false}
+                    value={draft.gender}
+                    onChange={selected => setDraft(prev => ({ ...prev, gender: selected }))}
+                  />
+
                   {/* Read-only Email */}
                   <div>
                     <div className="flex items-center justify-between mb-1">
@@ -1268,6 +1281,16 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ expectedRole }) => {
                     </dt>
                     <dd className="text-xs sm:text-sm font-semibold text-slate-800 text-right">
                       {profileUser.residentialStatus || 'Not specified'}
+                    </dd>
+                  </div>
+
+                  <div className="flex items-start justify-between gap-3">
+                    <dt className="text-xs font-medium text-slate-500 flex items-center gap-1.5 shrink-0">
+                      <UserCheck className="w-3.5 h-3.5 text-slate-400" />
+                      <span>Gender</span>
+                    </dt>
+                    <dd className="text-xs sm:text-sm font-semibold text-slate-800 text-right">
+                      {formatUserGenderLabel(profileUser.gender)}
                     </dd>
                   </div>
 

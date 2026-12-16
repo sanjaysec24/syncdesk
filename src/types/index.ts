@@ -1,5 +1,7 @@
 export type Role = 'admin' | 'student' | 'faculty';
 
+export type UserGender = 'male' | 'female';
+
 export type AdminTier = 'super_admin' | 'admin';
 
 export type FacultyOnboardingStep =
@@ -38,6 +40,7 @@ export interface User {
   name: string;
   email: string;
   role: Role;
+  gender?: UserGender;
   adminTier?: AdminTier;
   department: string;
   year?: string; // For students e.g. "3rd Year CSE"

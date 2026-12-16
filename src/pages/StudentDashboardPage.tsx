@@ -2,25 +2,33 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { auth } from '../lib/firebase';
-import { deskService, membershipService } from '../services';
+import { deskService, membershipService, timetableService } from '../services';
 import { GroupTeam } from '../types';
-import { BackgroundWaves } from '../components/welcome/BackgroundWaves';
+import { StudentDashboardBackground } from '../components/dashboard/StudentDashboardBackground';
 import { Header } from '../components/common/Header';
-import { BottomNav } from '../components/common/BottomNav';
-import { WorkspaceIntro } from '../components/common/WorkspaceIntro';
 import { CampusAnnouncementsStrip } from '../components/common/CampusAnnouncementsStrip';
 import { CoverBanner } from '../components/common/CoverBanner';
 import { DeskIconBadge } from '../components/admin/DeskIconBadge';
 import { FeaturedDeskRecommendationModal } from '../components/dashboard/FeaturedDeskRecommendationModal';
+import { StudentMobileHeader } from '../components/dashboard/StudentMobileHeader';
+import { StudentMobileBottomNav } from '../components/dashboard/StudentMobileBottomNav';
+import { StudentWelcomeHero } from '../components/dashboard/StudentWelcomeHero';
+import { StudentMyDesksSection } from '../components/dashboard/StudentMyDesksSection';
+import { StudentLowerDashboardGrid } from '../components/dashboard/StudentLowerDashboardGrid';
 import { selectFeaturedRecommendedDesks } from '../utils/featuredDeskRecommendations';
+import { StudentTimetableRecord } from '../utils/onboardingProgress';
+import {
+  buildStudentRecentActivities,
+  computeStudentDashboardOverview
+} from '../utils/studentDashboard';
 import { resolveUserDisplayName } from '../utils/userDisplayName';
+import { isValidUserGender } from '../utils/userGender';
 import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
   Clock,
   Compass,
-  Layers,
   Lock,
   RefreshCw,
   Search,
@@ -34,6 +42,9 @@ type PolicyFilter = 'all' | 'open' | 'approval' | 'restricted';
 export const StudentDashboardPage: React.FC = () => {
   const {
     currentUser,
+    loadingAuth,
+    notifications,
+    activityLogs,
     updateUserProfile,
     canShowFeaturedDeskPopup,
     markFeaturedDeskPopupShown,
@@ -51,7 +62,9 @@ export const StudentDashboardPage: React.FC = () => {
   const [activeDeskIds, setActiveDeskIds] = useState<string[]>([]);
   const [pendingMembershipDeskIds, setPendingMembershipDeskIds] = useState<string[]>([]);
   const [rejectedMembershipDeskIds, setRejectedMembershipDeskIds] = useState<string[]>([]);
+  const [joinedAtByDeskId, setJoinedAtByDeskId] = useState<Record<string, string>>({});
   const [membershipsLoaded, setMembershipsLoaded] = useState(false);
+  const [timetableRecord, setTimetableRecord] = useState<StudentTimetableRecord | null>(null);
 
   const [userPendingDeskIds, setUserPendingDeskIds] = useState<string[]>(
     currentUser.pendingDeskRequestIds || []
@@ -98,6 +111,7 @@ export const StudentDashboardPage: React.FC = () => {
         setActiveDeskIds(state.activeDeskIds);
         setPendingMembershipDeskIds(state.pendingMembershipDeskIds);
         setRejectedMembershipDeskIds(state.rejectedMembershipDeskIds);
+        setJoinedAtByDeskId(state.joinedAtByDeskId || {});
         setMembershipsLoaded(true);
       },
       handleListenerError
@@ -123,6 +137,28 @@ export const StudentDashboardPage: React.FC = () => {
       unsubMemberships();
       unsubRequests();
       unsubCounts();
+    };
+  }, [studentUid, subscriptionNonce]);
+
+  useEffect(() => {
+    if (!studentUid) return;
+    let active = true;
+
+    timetableService
+      .getTimetableRecordStrict(studentUid)
+      .then(record => {
+        if (active) {
+          setTimetableRecord(record);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setTimetableRecord(null);
+        }
+      });
+
+    return () => {
+      active = false;
     };
   }, [studentUid, subscriptionNonce]);
 
@@ -219,6 +255,31 @@ export const StudentDashboardPage: React.FC = () => {
     [availableDesks, pendingSet]
   );
 
+  const overview = useMemo(
+    () =>
+      computeStudentDashboardOverview({
+        myDesks,
+        pendingCount: activeAvailablePendingCount,
+        currentUser,
+        timetableRecord
+      }),
+    [myDesks, activeAvailablePendingCount, currentUser, timetableRecord]
+  );
+
+  const recentActivities = useMemo(
+    () =>
+      buildStudentRecentActivities({
+        studentUid,
+        myDesks,
+        joinedAtByDeskId,
+        timetableRecord,
+        activityLogs,
+        notifications,
+        maxItems: 4
+      }),
+    [studentUid, myDesks, joinedAtByDeskId, timetableRecord, activityLogs, notifications]
+  );
+
   const scrollToAvailableDesks = useCallback(() => {
     if (location.hash !== '#available-desks') {
       navigate('/student/dashboard#available-desks', { replace: true });
@@ -262,7 +323,7 @@ export const StudentDashboardPage: React.FC = () => {
   ]);
 
   useEffect(() => {
-    if (loadingDashboard || loadError || !studentUid) return;
+    if (loadingDashboard || loadError || !studentUid || !isValidUserGender(currentUser.gender)) return;
     if (myDesks.length > 0) {
       if (showFeaturedPopup) {
         setShowFeaturedPopup(false);
@@ -276,6 +337,7 @@ export const StudentDashboardPage: React.FC = () => {
     loadingDashboard,
     loadError,
     studentUid,
+    currentUser.gender,
     myDesks.length,
     recommendedFeaturedDesks.length,
     showFeaturedPopup,
@@ -473,171 +535,49 @@ export const StudentDashboardPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F7FB] flex flex-col justify-between pb-24 md:pb-12 relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif] text-slate-900">
-      <BackgroundWaves />
+    <div className="min-h-screen bg-[#FFFFFF] flex flex-col justify-between pb-24 md:pb-12 relative overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif] text-slate-900">
+      <StudentDashboardBackground />
 
-      <Header onDiscoverDesksClick={scrollToAvailableDesks} />
+      <StudentMobileHeader />
+      <div className="hidden md:block">
+        <Header onDiscoverDesksClick={scrollToAvailableDesks} />
+      </div>
 
       {/* Main Content */}
-      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-3 pb-8 sm:py-10 space-y-4 sm:space-y-9 relative z-10">
-        {/* Workspace Introduction */}
-        <WorkspaceIntro
-          title="Student Workspace"
-          userName={resolveUserDisplayName(currentUser, 'User')}
-          subtitle="Your academic workspace to manage desks, timetables, and campus collaboration."
-          compactMobile
+      <main className="max-w-7xl w-full mx-auto px-3 sm:px-6 pt-3 pb-8 sm:py-7 space-y-3.5 sm:space-y-6 relative z-10">
+        {/* Welcome Hero Card */}
+        <StudentWelcomeHero
+          studentName={resolveUserDisplayName(currentUser, 'Student')}
+          gender={currentUser.gender}
+          loadingGender={loadingAuth}
+          onExploreDesks={scrollToAvailableDesks}
+          onOpenTimetable={() => navigate('/student/timetable')}
         />
 
+        {/* SECTION 1 — MY DESKS (Primary Focus) */}
+        <StudentMyDesksSection
+          desks={myDesks}
+          loading={loadingDashboard}
+          onEnterDesk={deskId => navigate(`/desk/${deskId}`)}
+          onViewAllDesks={scrollToAvailableDesks}
+        />
+
+        {/* SECTION 2 — QUICK OVERVIEW, QUICK ACCESS, RECENT ACTIVITY */}
+        <StudentLowerDashboardGrid
+          overview={overview}
+          recentActivities={recentActivities}
+          loading={loadingDashboard}
+          onExploreDesks={scrollToAvailableDesks}
+          onOpenTimetable={() => navigate('/student/timetable')}
+          onOpenMembers={() =>
+            navigate(myDesks.length > 0 ? `/desks/${myDesks[0].id}/members` : '/members')
+          }
+          onOpenProfile={() => navigate('/student/profile')}
+          onNavigateActivity={path => navigate(path)}
+        />
+
+        {/* Institutional Announcements */}
         <CampusAnnouncementsStrip role="student" />
-
-        {/* SECTION 1 — MY DESKS */}
-        <section aria-labelledby="my-desks-heading" className="space-y-3 sm:space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1 sm:gap-2">
-            <div>
-              <h2 id="my-desks-heading" className="text-lg sm:text-2xl font-extrabold text-[#14264B] tracking-tight">
-                My Desks
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-500">
-                Workspaces where you have active membership. Select a desk to enter its workspace.
-              </p>
-            </div>
-            <span className="text-xs font-semibold text-slate-600 tabular-nums">
-              {loadingDashboard ? 'Loading...' : `${myDesks.length} ${myDesks.length === 1 ? 'Workspace' : 'Workspaces'} Joined`}
-            </span>
-          </div>
-
-          {loadingDashboard ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {[0, 1, 2].map(i => (
-                <div key={i} className="h-52 rounded-2xl bg-white border border-slate-200/80 animate-pulse" />
-              ))}
-            </div>
-          ) : myDesks.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {myDesks.map(desk => (
-                <article
-                  key={desk.id}
-                  className="bg-white rounded-2xl overflow-hidden border border-slate-200/80 hover:border-blue-300 transition-colors flex flex-col justify-between"
-                >
-                  <CoverBanner
-                    src={desk.coverImage}
-                    alt={`${desk.name} cover`}
-                    heightClass="h-24"
-                  />
-                  <div className="p-6 flex-1 flex flex-col justify-between space-y-5">
-                    <div className="space-y-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <DeskIconBadge
-                          name={desk.name}
-                          avatar={desk.avatar}
-                          iconKey={desk.iconKey}
-                          sizeClass="w-12 h-12"
-                          iconClass="w-6 h-6"
-                        />
-
-                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 whitespace-nowrap shrink-0">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                          <span>Active Member</span>
-                        </span>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <div className="text-xs text-slate-500 font-medium truncate">
-                          {desk.category}
-                          {desk.department ? ` · ${desk.department}` : ''}
-                        </div>
-                        <h3 className="text-lg font-extrabold text-[#14264B] leading-snug line-clamp-1">
-                          {desk.name}
-                        </h3>
-                        <p className="text-xs sm:text-sm text-slate-600 leading-relaxed line-clamp-2">
-                          {desk.description}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
-                      <div className="text-xs font-semibold text-slate-600 flex items-center gap-1.5 tabular-nums">
-                        <Users className="w-4 h-4 text-[#2563EB] shrink-0" />
-                        <span>{desk.membersCount} Members</span>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/desk/${desk.id}`)}
-                        className="px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-bold text-xs transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <span>Enter Desk</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <div className="bg-white rounded-2xl p-8 sm:p-10 border border-slate-200/80 text-center space-y-4">
-              <div className="w-14 h-14 rounded-2xl bg-blue-50 text-[#2563EB] flex items-center justify-center mx-auto">
-                <Layers className="w-7 h-7" />
-              </div>
-              <div className="space-y-1.5 max-w-md mx-auto">
-                <h3 className="text-lg font-extrabold text-[#14264B]">You haven't joined any desks yet.</h3>
-                <p className="text-xs sm:text-sm text-slate-500">
-                  Explore official campus desks below to join open workspaces or request access.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={scrollToAvailableDesks}
-                className="px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white font-bold text-xs sm:text-sm transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Compass className="w-4 h-4" />
-                <span>Explore Desks</span>
-              </button>
-            </div>
-          )}
-        </section>
-
-        {/* SECTION 2 — OVERVIEW SUMMARY STRIP */}
-        <section aria-label="Student Overview" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 space-y-1.5">
-            <span className="text-xs font-semibold text-slate-500">My Desks</span>
-            <div className="text-2xl sm:text-3xl font-extrabold text-[#14264B] tabular-nums">
-              {loadingDashboard ? '—' : myDesks.length}
-            </div>
-            <p className="text-xs text-slate-500">Active joined workspaces</p>
-          </div>
-
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 space-y-1.5">
-            <span className="text-xs font-semibold text-slate-500">Available Desks</span>
-            <div className="text-2xl sm:text-3xl font-extrabold text-[#2563EB] tabular-nums">
-              {loadingDashboard ? '—' : availableDesks.length}
-            </div>
-            <p className="text-xs text-slate-500">Official campus desks</p>
-          </div>
-
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 space-y-1.5">
-            <span className="text-xs font-semibold text-slate-500">Pending Requests</span>
-            <div className="text-2xl sm:text-3xl font-extrabold text-amber-700 tabular-nums">
-              {loadingDashboard ? '—' : activeAvailablePendingCount}
-            </div>
-            <p className="text-xs text-slate-500">Awaiting admin review</p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => navigate('/student/timetable')}
-            className="bg-white hover:border-blue-300 rounded-2xl p-5 border border-slate-200/80 text-left transition-colors space-y-1.5 cursor-pointer"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-500">Timetable Status</span>
-              <ArrowRight className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
-            </div>
-            <div className="text-lg sm:text-xl font-extrabold text-[#14264B]">
-              {currentUser.timetableCompleted ? 'Finalized & Locked' : 'Draft / Active'}
-            </div>
-            <p className="text-xs text-slate-500">Weekly academic schedule</p>
-          </button>
-        </section>
 
         {/* SECTION 2 — AVAILABLE DESKS */}
         <section
@@ -1077,7 +1017,7 @@ export const StudentDashboardPage: React.FC = () => {
         Saveetha Engineering College • AICTE Idea Lab • Sync Desk Platform
       </footer>
 
-      <BottomNav />
+      <StudentMobileBottomNav onDiscoverClick={scrollToAvailableDesks} />
     </div>
   );
 };

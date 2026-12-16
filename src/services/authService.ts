@@ -15,6 +15,7 @@ import { onboardingService } from './onboardingService';
 import { adminAuthService } from './adminAuthService';
 import { isUserAccountDeactivated } from '../utils/adminGovernance';
 import { isValidSnapshotDisplayName, sanitizeFullNameInput } from '../utils/userDisplayName';
+import { normalizeUserGender } from '../utils/userGender';
 
 const pendingRegistrationByUid = new Map<string, Promise<User>>();
 
@@ -170,6 +171,7 @@ export const authService = {
       if (!enteredFullName) {
         throw new Error('Full Name is required to create your Sync Desk account.');
       }
+      const normalizedGender = normalizeUserGender(userData.gender);
 
       const rawUser: User = {
         id: cred.user.uid,
@@ -180,6 +182,8 @@ export const authService = {
         department: userData.department || 'Computer Science & Engineering',
         year: userData.year,
         designation: userData.designation,
+        ...(userData.residentialStatus ? { residentialStatus: userData.residentialStatus } : {}),
+        ...(normalizedGender ? { gender: normalizedGender } : {}),
         avatar: userData.avatar || '',
         status: 'free',
         currentLocation: 'AICTE Idea Lab',

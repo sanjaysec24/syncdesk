@@ -34,6 +34,7 @@ export interface UserDeskMembershipsSnapshot {
   activeDeskIds: string[];
   pendingMembershipDeskIds: string[];
   rejectedMembershipDeskIds: string[];
+  joinedAtByDeskId?: Record<string, string>;
 }
 
 export interface UserRequestSnapshot {
@@ -104,7 +105,12 @@ export const membershipService = {
     onError?: (error: Error) => void
   ): () => void {
     if (!uid) {
-      onData({ activeDeskIds: [], pendingMembershipDeskIds: [], rejectedMembershipDeskIds: [] });
+      onData({
+        activeDeskIds: [],
+        pendingMembershipDeskIds: [],
+        rejectedMembershipDeskIds: [],
+        joinedAtByDeskId: {}
+      });
       return () => {};
     }
 
@@ -115,6 +121,7 @@ export const membershipService = {
         const active = new Set<string>();
         const pending = new Set<string>();
         const rejected = new Set<string>();
+        const joinedAtByDeskId: Record<string, string> = {};
 
         snapshot.docs.forEach(d => {
           const data = d.data();
@@ -127,13 +134,18 @@ export const membershipService = {
             rejected.add(deskId);
           } else {
             active.add(deskId);
+            const joinedRaw = data.joinedAt || data.approvedAt || data.updatedAt || data.requestedAt;
+            if (typeof joinedRaw === 'string' && joinedRaw.trim()) {
+              joinedAtByDeskId[deskId] = joinedRaw.trim();
+            }
           }
         });
 
         onData({
           activeDeskIds: Array.from(active),
           pendingMembershipDeskIds: Array.from(pending).filter(id => !active.has(id)),
-          rejectedMembershipDeskIds: Array.from(rejected).filter(id => !active.has(id))
+          rejectedMembershipDeskIds: Array.from(rejected).filter(id => !active.has(id)),
+          joinedAtByDeskId
         });
       },
       err => {

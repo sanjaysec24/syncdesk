@@ -4,6 +4,8 @@ import { useApp } from '../context/AppContext';
 import { AuthBrandingHeader } from '../components/branding/AuthBrandingHeader';
 import { PureBlissBackground } from '../components/welcome/PureBlissBackground';
 import { BackButton } from '../components/common/BackButton';
+import { GenderSelectorField } from '../components/common/GenderSelectorField';
+import { UserGender } from '../types';
 import { User, Mail, Lock, Eye, EyeOff, ArrowRight, UserCheck } from 'lucide-react';
 import { isValidFullNameInput, sanitizeFullNameInput } from '../utils/userDisplayName';
 
@@ -17,7 +19,9 @@ export const FacultyRegisterPage: React.FC = () => {
   const [department, setDepartment] = useState('Computer Science & Engineering');
   const [designation, setDesignation] = useState('Assistant Professor');
   const [residentialStatus, setResidentialStatus] = useState('');
+  const [gender, setGender] = useState<UserGender | ''>('');
   const [residentialStatusError, setResidentialStatusError] = useState('');
+  const [genderError, setGenderError] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -28,13 +32,19 @@ export const FacultyRegisterPage: React.FC = () => {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setResidentialStatusError('');
+    setGenderError('');
 
     const missingResidential = !residentialStatus.trim();
+    const missingGender = !gender;
     if (missingResidential) {
       setResidentialStatusError('Please select your residential status.');
     }
+    if (missingGender) {
+      setGenderError('Please select your gender.');
+    }
 
-    if (!facultyId || !fullName.trim() || !email || !password || !confirmPassword || missingResidential) {
+    if (!facultyId || !fullName.trim() || !email || !password || !confirmPassword || missingResidential || missingGender) {
       setError('Please fill in all required fields.');
       return;
     }
@@ -56,7 +66,8 @@ export const FacultyRegisterPage: React.FC = () => {
         fullName: cleanFullName,
         department,
         designation,
-        residentialStatus
+        residentialStatus,
+        gender
       });
       navigate('/verify-email');
     } catch (err: any) {
@@ -204,6 +215,16 @@ export const FacultyRegisterPage: React.FC = () => {
                 </p>
               )}
             </div>
+
+            <GenderSelectorField
+              idPrefix="faculty-register-gender"
+              value={gender}
+              onChange={selected => {
+                setGender(selected);
+                setGenderError('');
+              }}
+              error={genderError}
+            />
 
             <div className="space-y-1">
               <label className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider px-1">
