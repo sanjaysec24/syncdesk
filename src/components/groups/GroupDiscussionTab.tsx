@@ -415,7 +415,7 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
       )}
 
       {isGroupMember && (
-        <form onSubmit={handleSend} className="flex items-center gap-2.5">
+        <form onSubmit={handleSend} className="box-border w-full min-w-0 max-w-full flex items-center gap-2 sm:gap-2.5">
           <input
             ref={fileInputRef}
             type="file"
@@ -429,7 +429,7 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
             onClick={() => fileInputRef.current?.click()}
             title="Attach image (JPEG, PNG, WebP up to 5 MB)"
             aria-label="Attach image to message"
-            className="p-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer disabled:opacity-40"
+            className="p-3 sm:p-3.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer disabled:opacity-40 shrink-0"
           >
             <ImagePlus className="w-4 h-4" />
           </button>
@@ -444,7 +444,7 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
                 ? 'Messaging unavailable for this group status'
                 : 'Message your team...'
             }
-            className="flex-1 bg-slate-50 border border-slate-200 rounded-2xl py-3.5 px-4 text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50"
+            className="min-w-0 flex-1 w-0 bg-slate-50 border border-slate-200 rounded-2xl py-3 px-3 sm:px-4 text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:opacity-50"
           />
 
           <button
@@ -456,10 +456,15 @@ export const GroupDiscussionTab: React.FC<GroupDiscussionTabProps> = ({
               uploadingImage ||
               (!msgInput.trim() && !pendingAttachment)
             }
-            className="px-5 py-3.5 rounded-2xl bg-[#2563EB] hover:bg-blue-700 text-white font-extrabold text-xs shadow-md shadow-blue-500/20 flex items-center gap-2 cursor-pointer disabled:opacity-40"
+            className="px-3.5 sm:px-5 py-3 sm:py-3.5 rounded-2xl bg-[#2563EB] hover:bg-blue-700 text-white font-extrabold text-xs shadow-md shadow-blue-500/20 flex items-center gap-1.5 sm:gap-2 cursor-pointer disabled:opacity-40 shrink-0"
           >
-            <span>{uploadingImage ? 'Uploading...' : sending ? 'Sending...' : 'Send'}</span>
-            <Send className="w-4 h-4" />
+            <span className="hidden min-[360px]:inline">
+              {uploadingImage ? 'Uploading...' : sending ? 'Sending...' : 'Send'}
+            </span>
+            <span className="min-[360px]:hidden">
+              {uploadingImage ? '...' : sending ? '...' : 'Send'}
+            </span>
+            <Send className="w-4 h-4 shrink-0" />
           </button>
         </form>
       )}
